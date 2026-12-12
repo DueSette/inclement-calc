@@ -1,0 +1,21 @@
+# Claude Code personal settings
+.claude/settings.local.json
+
+# macOS
+.DS_Store
+
+# Logs
+*.log
+npm-debug.log*
+
+node_modules
+dist
+*.local
+
+# Editors
+.vscode/*
+!.vscode/extensions.json
+.idea
+
+# Raw downloads (Inclement source files etc.); build scripts read from here
+data-source/
