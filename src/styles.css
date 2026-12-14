@@ -447,3 +447,14 @@ textarea.import {
   padding: 6px;
   margin-top: 0.4rem;
 }
+
+.panel.handoff {
+  border-color: var(--accent);
+}
+
+.save-pick {
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 0.5rem;
+  margin: 0.4rem 0;
+}
