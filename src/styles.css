@@ -400,3 +400,50 @@ details summary {
   padding: 2px 8px;
   font-size: 0.9em;
 }
+
+/* Your saved Pokémon */
+.box-section {
+  margin: 0.35rem 0;
+}
+.box-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 3px 0;
+}
+.box-row .segmented {
+  margin: 0;
+}
+.box-row .segmented .seg {
+  padding: 1px 7px;
+  font-size: 0.85em;
+}
+.box-name {
+  flex: 1;
+  text-align: left;
+}
+.box-row.active .box-name {
+  border-color: var(--accent);
+}
+.box-row.dead .box-name {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+button.icon {
+  padding: 0 7px;
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 1.1em;
+}
+textarea.import {
+  width: 100%;
+  box-sizing: border-box;
+  font: 0.85em ui-monospace, monospace;
+  color: var(--text);
+  background: var(--input);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px;
+  margin-top: 0.4rem;
+}

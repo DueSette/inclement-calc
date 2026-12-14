@@ -32,6 +32,14 @@ Things that differ from the official games, all reproduced:
   Fling's power is never set (a "todo"), so it hits with power 1; Plus and Minus also boost physical moves.
 - Custom abilities: Keen Edge, Power Fists, Whiteout, Vengeance, Prism Scales, Sand Song, Chloroplast (Solar Beam only, in the damage code).
 
+## Your Pokémon
+
+The "Saved Pokémon" box in your panel keeps your team in the browser (localStorage, nothing is uploaded). Import
+Showdown-format sets (the format every damage calc uses), mark each Pokémon as Party, Box or Dead, and click one to
+put it on the field; changes to its level, moves, item and so on save back. Your other party members (not dead) are
+passed to the AI as your team. "Export party" / "Export all" give Showdown text back. Code: `src/sets.ts`
+(import/export) and `src/BoxPanel.tsx`.
+
 ## Data
 
 `data-source/generated/inclement/*.json` is generated from Inclement's source (pinned to commit `93e9673`, v1.13):

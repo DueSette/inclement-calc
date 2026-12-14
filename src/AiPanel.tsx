@@ -23,6 +23,8 @@ export interface AiPanelProps {
   aiSlot: number;
   onAiSlot: (i: number) => void;
   players: [Setup, Setup];
+  /** Your other party members (not on the field, not dead). */
+  bench?: Setup[];
   weather: Scenario["weather"];
   weatherSource: Scenario["weatherSource"];
   terrain: Scenario["terrain"];
@@ -94,7 +96,7 @@ export function AiPanel(props: AiPanelProps) {
     knowledge.forEach((k, i) => k.lastMove && (lastMoves[i * 2] = k.lastMove));
     const sc: Scenario = {
       doubles: props.doubles,
-      player: { party: playerSlots.map(toScenarioMon), active: playerSlots.map((_, i) => i), side: props.playerSide },
+      player: { party: [...playerSlots, ...(props.bench ?? [])].slice(0, 6).map(toScenarioMon), active: playerSlots.map((_, i) => i), side: props.playerSide },
       enemy: { party, active, side: props.enemySide, trainer: props.trainer },
       weather: props.weather, weatherSource: props.weatherSource, terrain: props.terrain,
       trickRoom: props.trickRoom, gravity: props.gravity,
@@ -174,7 +176,7 @@ export function AiPanel(props: AiPanelProps) {
           </table>
           <p className="muted small">
             {p.method === "exact"
-              ? `Exact odds (${p.runs} combinations of the AI's random rolls).`
+              ? p.runs === 1 ? "Exact: the AI has no random choice here." : `Exact odds (${p.runs} combinations of the AI's random rolls).`
               : `Estimated from ${p.runs} simulated turns (too many random combinations to count exactly): about ±${Math.ceil(100 / Math.sqrt(p.runs))}%.`}
           </p>
           <details>

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   abilities,
   items,
@@ -16,6 +16,8 @@ import { entryHazardDamage } from "./engine/hazards.ts";
 import { endOfTurn } from "./engine/residual.ts";
 import { calcStats } from "./engine/stats.ts";
 import { AiPanel } from "./AiPanel.tsx";
+import { BoxPanel, PARTY_SIZE, loadBox, newId, saveBox, type BoxEntry } from "./BoxPanel.tsx";
+import type { ImportedMon } from "./sets.ts";
 import { Segmented, Toggle, clamp, speciesLabel } from "./ui.tsx";
 import type { Battle, Battler, Field, MoveContext, Side, Status, Terrain, WeatherKind, WeatherSource } from "./engine/battle.ts";
 
@@ -74,6 +76,18 @@ export interface Setup {
   damageTaken: number;
   /** Beat Up: party members that can hit (the trainer's party when loaded from a trainer). */
   party?: string[];
+  /** Set when it came from your saved Pokémon: build edits save back to that entry. */
+  boxId?: string;
+}
+
+/** The build without battle state, as saved in the box. */
+function buildOf(s: Setup): Setup {
+  return { ...s, hpPercent: 100, status: "none", stages: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }, damageTaken: 0,
+    focusEnergy: false, leechSeeded: undefined, cursed: undefined, boxId: undefined };
+}
+
+function fromImported(m: ImportedMon): Setup {
+  return { ...defaultSetup(m.species, m.moves), level: m.level, nature: m.nature, ability: m.ability, item: m.item, ivs: { ...m.ivs }, evs: { ...m.evs } };
 }
 
 function defaultSetup(sp: string, moveList: string[] = []): Setup {
@@ -169,6 +183,8 @@ export default function App() {
     side: {},
   }));
   const [enemyTrainer, setEnemyTrainer] = useState<EnemyTrainer | null>(null);
+  const [box, setBox] = useState<BoxEntry[]>(loadBox);
+  useEffect(() => saveBox(box), [box]);
   const [weather, setWeather] = useState<WeatherKind>("none");
   const [weatherSource, setWeatherSource] = useState<WeatherSource>("move");
   const [terrain, setTerrain] = useState<Terrain>("none");
@@ -195,8 +211,29 @@ export default function App() {
 
   const updateSlot = (which: "player" | "enemy", slot: number, s: Setup) => {
     const set = which === "player" ? setPlayer : setEnemy;
+    if (which === "player" && s.boxId) {
+      const entry = box.find((e) => e.id === s.boxId);
+      // A different species is a different Pokémon: stop saving into the old entry.
+      if (!entry || entry.setup.species !== s.species) s = { ...s, boxId: undefined };
+      else setBox((b) => b.map((e) => (e.id === s.boxId ? { ...e, setup: buildOf(s) } : e)));
+    }
     set((st) => ({ ...st, slots: (slot === 0 ? [s, st.slots[1]] : [st.slots[0], s]) as [Setup, Setup] }));
   };
+
+  const loadFromBox = (e: BoxEntry) => updateSlot("player", pSel, { ...e.setup, boxId: e.id });
+  const saveCurrent = () => {
+    const id = newId();
+    const inParty = box.filter((e) => e.state === "party").length;
+    setBox((b) => [...b, { id, state: inParty < PARTY_SIZE ? "party" : "box", setup: buildOf(pMon) }]);
+    setPlayer((st) => {
+      const slots = [...st.slots] as [Setup, Setup];
+      slots[pSel] = { ...slots[pSel], boxId: id };
+      return { ...st, slots };
+    });
+  };
+  // Party members not on the field: the AI's view of your team (dead ones are gone).
+  const activeIds = new Set(player.slots.slice(0, doubles ? 2 : 1).map((s) => s.boxId).filter(Boolean));
+  const bench = box.filter((e) => e.state === "party" && !activeIds.has(e.id)).map((e) => e.setup);
 
   const loadTrainerMon = (trainer: string, party: Setup[], index: number, isDouble: boolean) => {
     if (isDouble && party.length >= 2 && !(enemyTrainer?.trainer === trainer && doubles)) {
@@ -244,7 +281,9 @@ export default function App() {
         <MonPanel title="Your Pokémon" state={player} doubles={doubles} battler={pBattler}
           onSel={(i) => setPlayer((st) => ({ ...st, sel: i }))}
           onChange={(s) => updateSlot("player", pSel, s)}
-          onSide={(side) => setPlayer((st) => ({ ...st, side }))} field={field} others={[pAlly, eBattler, eAlly]} />
+          onSide={(side) => setPlayer((st) => ({ ...st, side }))} field={field} others={[pAlly, eBattler, eAlly]}
+          header={<BoxPanel entries={box} onEntries={setBox} activeId={pMon.boxId} onLoad={loadFromBox}
+            onSaveCurrent={saveCurrent} makeSetup={fromImported} />} />
 
         <div className="center">
           <FieldPanel doubles={doubles} setDoubles={setDoubles} weather={weather} setWeather={setWeather}
@@ -254,7 +293,7 @@ export default function App() {
             <AiPanel trainer={enemyTrainer.trainer} doubles={doubles}
               enemyParty={enemyTrainer.party} enemyActive={enemyTrainer.active}
               enemyOnField={enemy.slots} aiSlot={eSel} onAiSlot={(i) => setEnemy((st) => ({ ...st, sel: i }))}
-              players={player.slots} weather={weather} weatherSource={weatherSource} terrain={terrain}
+              players={player.slots} bench={bench} weather={weather} weatherSource={weatherSource} terrain={terrain}
               trickRoom={rooms.trickRoom} gravity={rooms.gravity}
               playerSide={player.side} enemySide={enemy.side} />
           ) : (
