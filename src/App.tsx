@@ -11,8 +11,9 @@ import {
   type TrainerMon,
 } from "./data/inclement.ts";
 import { calculateDamage, type DamageResult } from "./engine/damage.ts";
-import { koSummary } from "./engine/ko.ts";
+import { koSummary, listText } from "./engine/ko.ts";
 import { entryHazardDamage } from "./engine/hazards.ts";
+import { endOfTurn } from "./engine/residual.ts";
 import { calcStats } from "./engine/stats.ts";
 import { AiPanel } from "./AiPanel.tsx";
 import { Segmented, Toggle, clamp, speciesLabel } from "./ui.tsx";
@@ -66,6 +67,9 @@ export interface Setup {
   stages: Record<(typeof STAGE_STATS)[number], number>;
   moves: string[];
   focusEnergy: boolean;
+  /** End-of-turn damage only. Optional so older saved setups still load. */
+  leechSeeded?: boolean;
+  cursed?: boolean;
   /** Counter, Mirror Coat, Metal Burst, Bide: damage this Pokémon took. */
   damageTaken: number;
   /** Beat Up: party members that can hit (the trainer's party when loaded from a trainer). */
@@ -119,6 +123,8 @@ function toBattler(s: Setup): Battler {
     stages: s.stages,
     ivs: s.ivs,
     focusEnergy: s.focusEnergy,
+    leechSeeded: s.leechSeeded,
+    cursed: s.cursed,
   };
 }
 
@@ -231,13 +237,14 @@ export default function App() {
 
       <MainResult attacker={selSetup} defenderSetup={isPlayer ? eMon : pMon} index={selIndex}
         result={selIndex >= 0 ? (isPlayer ? pResults : eResults)[selIndex] : null}
-        defender={isPlayer ? eBattler : pBattler} battle={isPlayer ? playerBattle : enemyBattle} ctx={ctxOf(selSetup)} />
+        defender={isPlayer ? eBattler : pBattler} battle={isPlayer ? playerBattle : enemyBattle} ctx={ctxOf(selSetup)}
+        others={isPlayer ? [eAlly, pBattler, pAlly] : [pAlly, eBattler, eAlly]} />
 
       <div className="grid">
         <MonPanel title="Your Pokémon" state={player} doubles={doubles} battler={pBattler}
           onSel={(i) => setPlayer((st) => ({ ...st, sel: i }))}
           onChange={(s) => updateSlot("player", pSel, s)}
-          onSide={(side) => setPlayer((st) => ({ ...st, side }))} field={field} />
+          onSide={(side) => setPlayer((st) => ({ ...st, side }))} field={field} others={[pAlly, eBattler, eAlly]} />
 
         <div className="center">
           <FieldPanel doubles={doubles} setDoubles={setDoubles} weather={weather} setWeather={setWeather}
@@ -261,7 +268,7 @@ export default function App() {
         <MonPanel title="Opponent" state={enemy} doubles={doubles} battler={eBattler}
           onSel={(i) => setEnemy((st) => ({ ...st, sel: i }))}
           onChange={(s) => updateSlot("enemy", eSel, s)}
-          onSide={(side) => setEnemy((st) => ({ ...st, side }))} field={field}
+          onSide={(side) => setEnemy((st) => ({ ...st, side }))} field={field} others={[eAlly, pBattler, pAlly]}
           header={<TrainerLoader onLoad={loadTrainerMon} />} />
       </div>
       <Footer />
@@ -315,6 +322,7 @@ function MainResult(props: {
   defender: Battler;
   battle: Battle;
   ctx: Ctx;
+  others: (Battler | undefined)[];
 }) {
   const r = props.result;
   if (!r || props.index < 0) return <section className="main-result muted">Pick a move above.</section>;
@@ -332,12 +340,19 @@ function MainResult(props: {
   const hi = r.rolls[r.rolls.length - 1];
   // Entry hazards on the defender's side count as it switching in: less HP, so no Sturdy / Focus Sash.
   const hz = entryHazardDamage(props.defender, props.battle.defenderSide, props.battle.field);
-  let ko = koSummary(r, props.defender);
+  // End-of-turn damage and healing (weather, status, Leftovers...) count between uses of the move.
+  const res = endOfTurn(props.defender, props.battle.field, props.others);
+  let ko = koSummary(r, props.defender, res);
   if (hz.damage > 0) {
     const after = { ...props.defender, hp: Math.max(0, props.defender.hp - hz.damage) };
-    const k = after.hp > 0 ? koSummary(calculateDamage({ ...props.battle, defender: after }, move, props.ctx), after) : null;
-    const what = hz.parts.join(" and ");
-    ko = k ? { ...k, text: `${k.text} after ${what}` } : { best: 0, worst: 0, firstUseKo: 1, text: `${what} alone KO it` };
+    const what = listText(hz.parts);
+    if (after.hp <= 0) ko = { best: 0, worst: 0, firstUseKo: 1, text: `${what} alone KO it` };
+    else {
+      const r2 = calculateDamage({ ...props.battle, defender: after }, move, props.ctx);
+      // One "after ..." list: hazards first, then end-of-turn effects.
+      const k = koSummary(r2, after, res.parts.length ? { ...res, parts: [...hz.parts, ...res.parts] } : undefined);
+      ko = k && (res.parts.length ? k : { ...k, text: `${k.text} after ${what}` });
+    }
   }
   const crit = r.fixed ? null : calculateDamage(props.battle, move, { ...props.ctx, isCrit: true });
   const extras = [
@@ -456,6 +471,8 @@ function MonPanel(props: {
   onChange: (s: Setup) => void;
   onSide: (s: Side) => void;
   field: Field;
+  /** The other battlers on the field (Cloud Nine / Air Lock). */
+  others: (Battler | undefined)[];
   header?: ReactNode;
 }) {
   const sel = props.doubles ? props.state.sel : 0;
@@ -465,6 +482,8 @@ function MonPanel(props: {
   const set = <K extends keyof Setup>(k: K, v: Setup[K]) => onChange({ ...s, [k]: v });
   const sideSet = <K extends keyof Side>(k: K, v: Side[K]) => props.onSide({ ...side, [k]: v });
   const hazard = entryHazardDamage(battler, side, props.field);
+  const residual = endOfTurn(battler, props.field, props.others);
+  const firstTurn = residual.steps(1);
   const sp = species[s.species];
   const slotAbilities = [...new Set(sp.abilities.filter((a): a is string => !!a))];
   return (
@@ -577,6 +596,13 @@ function MonPanel(props: {
           ({pctOf(hazard.damage, battler.stats.hp)}%, {hazard.parts.join(" + ")}). Damage results against it count this.
         </div>
       )}
+      {residual.parts.length > 0 && (
+        <div className="muted small">
+          End of each turn:{" "}
+          {residual.parts.map((name, i) => `${firstTurn[i] > 0 ? "−" : "+"}${Math.abs(firstTurn[i])} HP ${name}`).join(", ")}
+          {residual.parts.includes("bad poison damage") ? " (bad poison grows each turn)" : ""}. KO results against it count this.
+        </div>
+      )}
       <div className="toggles">
         <span className="muted small">Screens etc.</span>
         <Toggle label="Reflect" value={!!side.reflect} onChange={(v) => sideSet("reflect", v)} />
@@ -592,6 +618,8 @@ function MonPanel(props: {
         <summary>Other conditions</summary>
         <div className="toggles">
           <Toggle label="Focus Energy" value={s.focusEnergy} onChange={(v) => set("focusEnergy", v)} />
+          <Toggle label="Leech Seed" value={!!s.leechSeeded} onChange={(v) => set("leechSeeded", v)} />
+          <Toggle label="Cursed" value={!!s.cursed} onChange={(v) => set("cursed", v)} />
         </div>
         <label className="inline">Damage taken (Counter, Metal Burst, Bide)
           <input type="number" min={0} max={9999} value={s.damageTaken} onChange={(e) => set("damageTaken", clamp(+e.target.value, 0, 9999))} />

@@ -279,3 +279,40 @@ test("entry hazards: Spikes layers, Stealth Rock by type, Flying / Levitate / Bo
   assert.equal(entryHazardDamage(mon("SPECIES_SWAMPERT", 240, { ability: "ABILITY_MAGIC_GUARD" }), { spikes: 3, ...sr }, f).damage, 0);
   assert.equal(entryHazardDamage(mon("SPECIES_SWAMPERT", 240, { item: "ITEM_HEAVY_DUTY_BOOTS" }), { spikes: 3, ...sr }, f).damage, 0);
 });
+
+// ---------- End-of-turn damage (DoBattlerEndTurnEffects, Cmd_weatherdamage) ----------
+
+test("end of turn: weather, status, items, abilities, Magic Guard, Cloud Nine", async () => {
+  const { endOfTurn } = await import("./residual.ts");
+  const f = (extra: Partial<Field> = {}): Field => ({ weather: "none", weatherSource: "move", terrain: "none", ...extra });
+  const m = (species: string, extra: Partial<Battler> = {}): Battler =>
+    ({ species, level: 50, stats: { hp: 160, atk: 1, def: 1, spa: 1, spd: 1, spe: 1 }, hp: 160, ability: "ABILITY_NONE", item: null, status: "none", ...extra });
+  const steps = (b: Battler, field: Field, turn = 1, others: Battler[] = []) => endOfTurn(b, field, others).steps(turn);
+  // Sand: 1/16, not Rock/Ground/Steel types or Overcoat. Hail: Ice Body heals instead.
+  assert.deepEqual(steps(m("SPECIES_PIKACHU"), f({ weather: "sand" })), [10]);
+  assert.deepEqual(steps(m("SPECIES_STEELIX"), f({ weather: "sand" })), []);
+  assert.deepEqual(steps(m("SPECIES_PIKACHU", { ability: "ABILITY_OVERCOAT" }), f({ weather: "sand" })), []);
+  assert.deepEqual(steps(m("SPECIES_PIKACHU", { ability: "ABILITY_ICE_BODY" }), f({ weather: "hail" })), [-10]);
+  // Cloud Nine anywhere on the field stops weather damage.
+  assert.deepEqual(steps(m("SPECIES_PIKACHU"), f({ weather: "sand" }), 1, [m("SPECIES_GOLDUCK", { ability: "ABILITY_CLOUD_NINE" })]), []);
+  // Leftovers then burn (1/16, Heatproof halves it); bad poison grows: 1/16, 2/16, ...
+  assert.deepEqual(steps(m("SPECIES_PIKACHU", { item: "ITEM_LEFTOVERS", status: "brn" }), f()), [-10, 10]);
+  assert.deepEqual(steps(m("SPECIES_PIKACHU", { status: "brn", ability: "ABILITY_HEATPROOF" }), f()), [5]);
+  assert.deepEqual([1, 2, 3].map((t) => steps(m("SPECIES_PIKACHU", { status: "tox" }), f(), t)[0]), [10, 20, 30]);
+  // Magic Guard: no weather, status or Leech Seed damage. Poison Heal: heals 1/8 instead.
+  assert.deepEqual(steps(m("SPECIES_CLEFABLE", { ability: "ABILITY_MAGIC_GUARD", status: "psn", leechSeeded: true }), f({ weather: "sand" })), []);
+  assert.deepEqual(steps(m("SPECIES_BRELOOM", { ability: "ABILITY_POISON_HEAL", status: "tox" }), f()), [-20]);
+  // Black Sludge hurts non-Poison types 1/8; Grassy Terrain heals grounded ones.
+  assert.deepEqual(steps(m("SPECIES_PIKACHU", { item: "ITEM_BLACK_SLUDGE" }), f({ terrain: "grassy" })), [-10, 20]);
+});
+
+test("KO summary with end-of-turn damage: sand turns a 2HKO into an OHKO, Leftovers can stop one", async () => {
+  const { endOfTurn } = await import("./residual.ts");
+  const d = { ...mon("SPECIES_PIKACHU", "ABILITY_STATIC"), hp: 100, stats: { ...mon("SPECIES_PIKACHU", "ABILITY_STATIC").stats, hp: 160 } };
+  const r = { rolls: Array.from({ length: 16 }, (_, i) => 92 + i), moveType: "Normal", effectiveness: 1, critChance: 0 } as unknown as Parameters<typeof koSummary>[0];
+  const sand = endOfTurn(d, { weather: "sand", weatherSource: "move", terrain: "none" }, []);
+  // 92..107 vs 100 HP: 8/16 rolls KO outright, the rest leave <= 8 HP and sand does 10.
+  assert.equal(koSummary(r, d, sand)!.text, "guaranteed OHKO after sandstorm damage");
+  const lefties = endOfTurn({ ...d, item: "ITEM_LEFTOVERS" }, { weather: "none", weatherSource: "move", terrain: "none" }, []);
+  assert.equal(koSummary(r, { ...d, item: "ITEM_LEFTOVERS" }, lefties)!.text, "50% to OHKO, else 2HKO after Leftovers recovery");
+});

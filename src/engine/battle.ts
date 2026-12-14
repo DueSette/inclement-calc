@@ -56,6 +56,8 @@ export interface Battler {
   justSwitchedIn?: boolean;
   focusEnergy?: boolean; // STATUS2_FOCUS_ENERGY
   laserFocus?: boolean; // STATUS3_LASER_FOCUS
+  leechSeeded?: boolean; // STATUS3_LEECHSEED (end-of-turn damage only)
+  cursed?: boolean; // STATUS2_CURSED (end-of-turn damage only)
 }
 
 export interface Side {
