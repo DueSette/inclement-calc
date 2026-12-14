@@ -40,6 +40,16 @@ put it on the field; changes to its level, moves, item and so on save back. Your
 passed to the AI as your team. "Export party" / "Export all" give Showdown text back. Code: `src/sets.ts`
 (import/export) and `src/BoxPanel.tsx`.
 
+"Read save file…" reads an Inclement save (.sav) directly in the browser: party, PC boxes (pick the boxes you use as a
+graveyard, and those Pokémon count as dead), with held items, natures, ability slots, EVs and IVs, and sets the
+trainer loader's difficulty and your highest level from it. The file never leaves your computer. Code:
+`src/saveFile.ts`, adapted from NuzDiary's Gen 3 reader.
+
+NuzDiary can open the calc with a run's Pokémon: `#nuzdiary=<base64url JSON>` in the URL, carrying the save's own
+species, move and item numbers, which the calc decodes with Inclement's tables. The format is described at the top
+of `src/handoff.ts`. The calc asks before adding them, and matches Pokémon by personality value, so a later import
+updates instead of duplicating.
+
 ## Data
 
 `data-source/generated/inclement/*.json` is generated from Inclement's source (pinned to commit `93e9673`, v1.13):

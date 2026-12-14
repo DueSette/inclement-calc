@@ -18,6 +18,7 @@ import { calcStats } from "./engine/stats.ts";
 import { AiPanel } from "./AiPanel.tsx";
 import { BoxPanel, PARTY_SIZE, loadBox, newId, saveBox, type BoxEntry } from "./BoxPanel.tsx";
 import type { ImportedMon } from "./sets.ts";
+import { decodeHandoff, handoffFromHash, type DecodedHandoff } from "./handoff.ts";
 import { Segmented, Toggle, clamp, speciesLabel } from "./ui.tsx";
 import type { Battle, Battler, Field, MoveContext, Side, Status, Terrain, WeatherKind, WeatherSource } from "./engine/battle.ts";
 
@@ -184,7 +185,56 @@ export default function App() {
   }));
   const [enemyTrainer, setEnemyTrainer] = useState<EnemyTrainer | null>(null);
   const [box, setBox] = useState<BoxEntry[]>(loadBox);
+  const [difficulty, setDifficulty] = useState("Hard");
+  const [playerLevel, setPlayerLevel] = useState(15);
   useEffect(() => saveBox(box), [box]);
+  // Opened from NuzDiary (#nuzdiary=...): ask before changing the saved Pokémon.
+  const [handoff, setHandoff] = useState<DecodedHandoff | null>(() => {
+    try {
+      const h = handoffFromHash(window.location.hash);
+      return h ? decodeHandoff(h) : null;
+    } catch {
+      return { mons: [], errors: ["The NuzDiary link couldn't be read (it may have been cut short)."] };
+    }
+  });
+  // A calc tab that's already open only sees the fragment change.
+  useEffect(() => {
+    const onHash = () => {
+      try {
+        const h = handoffFromHash(window.location.hash);
+        if (h) setHandoff(decodeHandoff(h));
+      } catch {
+        setHandoff({ mons: [], errors: ["The NuzDiary link couldn't be read (it may have been cut short)."] });
+      }
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  const closeHandoff = () => {
+    setHandoff(null);
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+  };
+  const applyHandoff = (h: DecodedHandoff, replace: boolean) => {
+    const next = replace ? [] : [...box];
+    for (const d of h.mons) {
+      const build = buildOf(fromImported(d.mon));
+      const at = d.pid !== undefined ? next.findIndex((e) => e.pid === d.pid) : -1;
+      if (at >= 0) next[at] = { ...next[at], nickname: d.mon.nickname, state: d.state, setup: build };
+      else next.push({ id: newId(), pid: d.pid, nickname: d.mon.nickname, state: d.state, setup: build });
+    }
+    setBox(next);
+    // Pokémon already on the field from the box get the new build; their HP, status and boosts stay.
+    setPlayer((st) => {
+      const slots = st.slots.map((s) => {
+        const e = s.boxId ? next.find((x) => x.id === s.boxId) : undefined;
+        return e && e.setup.species === s.species
+          ? { ...e.setup, hpPercent: s.hpPercent, status: s.status, stages: s.stages, boxId: e.id }
+          : s;
+      }) as [Setup, Setup];
+      return { ...st, slots };
+    });
+    closeHandoff();
+  };
   const [weather, setWeather] = useState<WeatherKind>("none");
   const [weatherSource, setWeatherSource] = useState<WeatherSource>("move");
   const [terrain, setTerrain] = useState<Terrain>("none");
@@ -260,6 +310,7 @@ export default function App() {
 
   return (
     <main>
+      {handoff && <HandoffBanner h={handoff} box={box} onImport={(replace) => applyHandoff(handoff, replace)} onClose={closeHandoff} />}
       <header className="topbar">
         <h1>Inclement Emerald Calc</h1>
         <span className="muted">Damage and AI from Inclement Emerald's own source (v1.13)</span>
@@ -283,7 +334,8 @@ export default function App() {
           onChange={(s) => updateSlot("player", pSel, s)}
           onSide={(side) => setPlayer((st) => ({ ...st, side }))} field={field} others={[pAlly, eBattler, eAlly]}
           header={<BoxPanel entries={box} onEntries={setBox} activeId={pMon.boxId} onLoad={loadFromBox}
-            onSaveCurrent={saveCurrent} makeSetup={fromImported} />} />
+            onSaveCurrent={saveCurrent} makeSetup={fromImported}
+            onSaveFile={(h, d, top) => { setHandoff(h); setDifficulty(d); if (top) setPlayerLevel(top); }} />} />
 
         <div className="center">
           <FieldPanel doubles={doubles} setDoubles={setDoubles} weather={weather} setWeather={setWeather}
@@ -308,7 +360,8 @@ export default function App() {
           onSel={(i) => setEnemy((st) => ({ ...st, sel: i }))}
           onChange={(s) => updateSlot("enemy", eSel, s)}
           onSide={(side) => setEnemy((st) => ({ ...st, side }))} field={field} others={[eAlly, pBattler, pAlly]}
-          header={<TrainerLoader onLoad={loadTrainerMon} />} />
+          header={<TrainerLoader onLoad={loadTrainerMon} difficulty={difficulty} setDifficulty={setDifficulty}
+            playerLevel={playerLevel} setPlayerLevel={setPlayerLevel} />} />
       </div>
       <Footer />
     </main>
@@ -348,6 +401,36 @@ function MoveButtons(props: {
         </div>
       ))}
     </div>
+  );
+}
+
+// ---------- Opened from NuzDiary ----------
+
+function HandoffBanner(p: { h: DecodedHandoff; box: BoxEntry[]; onImport: (replace: boolean) => void; onClose: () => void }) {
+  const count = (s: string) => p.h.mons.filter((m) => m.state === s).length;
+  const updates = p.h.mons.filter((m) => m.pid !== undefined && p.box.some((e) => e.pid === m.pid)).length;
+  return (
+    <section className="panel handoff">
+      <div className="line">
+        <b>From {p.h.from ?? "NuzDiary"}{p.h.run ? `: ${p.h.run}` : ""}</b>
+        {p.h.mons.length > 0 && (
+          <span>
+            {p.h.mons.length} Pokémon ({count("party")} in the party, {count("box")} in the box, {count("dead")} dead)
+            {updates > 0 && <span className="muted"> · {updates} already saved here will be updated</span>}
+          </span>
+        )}
+      </div>
+      {p.h.errors.map((e, i) => <div key={i} className="small error">{e}</div>)}
+      <div className="line">
+        {p.h.mons.length > 0 && <button className="seg on" onClick={() => p.onImport(false)}>Add to my saved Pokémon</button>}
+        {p.h.mons.length > 0 && p.box.length > 0 && (
+          <button onClick={() => confirm(`Replace all ${p.box.length} saved Pokémon with the run's?`) && p.onImport(true)}>
+            Replace my saved Pokémon
+          </button>
+        )}
+        <button onClick={p.onClose}>{p.h.mons.length ? "Not now" : "Close"}</button>
+      </div>
+    </section>
   );
 }
 
@@ -464,10 +547,14 @@ function FieldPanel(p: {
 
 // ---------- Trainer loader (opponent panel) ----------
 
-function TrainerLoader({ onLoad }: { onLoad: (trainer: string, party: Setup[], index: number, isDouble: boolean) => void }) {
+function TrainerLoader({ onLoad, difficulty, setDifficulty, playerLevel, setPlayerLevel }: {
+  onLoad: (trainer: string, party: Setup[], index: number, isDouble: boolean) => void;
+  difficulty: string;
+  setDifficulty: (d: string) => void;
+  playerLevel: number;
+  setPlayerLevel: (n: number) => void;
+}) {
   const [trainer, setTrainer] = useState("TRAINER_ROXANNE_1");
-  const [playerLevel, setPlayerLevel] = useState(15);
-  const [difficulty, setDifficulty] = useState("Hard");
   const t = trainers[trainer];
   return (
     <div className="trainer">

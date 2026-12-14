@@ -1,7 +1,9 @@
 // Your Pokémon, saved in the browser: import Showdown sets, mark each one as in the party, in the box or dead,
 // and click one to put it on the field. Edits to a loaded Pokémon's build (level, moves, item...) save back.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { decodeHandoff, type DecodedHandoff } from "./handoff.ts";
+import { readSave, SaveError, type InclementSave } from "./saveFile.ts";
 import type { Setup } from "./App.tsx";
 import { exportSet, parseSets, type ImportedMon } from "./sets.ts";
 import { Segmented, speciesLabel } from "./ui.tsx";
@@ -12,11 +14,29 @@ export interface BoxEntry {
   id: string;
   nickname?: string;
   state: BoxState;
+  /** The save's personality value, for Pokémon that came from NuzDiary: the next import updates this entry. */
+  pid?: number;
   /** The build only; battle state (HP, status, boosts) stays on the field. */
   setup: Setup;
 }
 
 const STORAGE_KEY = "inclement-calc.box.v1";
+const GRAVEYARD_KEY = "inclement-calc.graveyard-boxes.v1";
+function loadGraveyard(): number[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(GRAVEYARD_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "number") : [];
+  } catch {
+    return [];
+  }
+}
+function saveGraveyard(boxes: number[]) {
+  try {
+    localStorage.setItem(GRAVEYARD_KEY, JSON.stringify(boxes));
+  } catch {
+    // ignore
+  }
+}
 export const PARTY_SIZE = 6;
 
 export function loadBox(): BoxEntry[] {
@@ -58,7 +78,37 @@ export function BoxPanel(props: {
   /** Save the Pokémon on the selected field slot as a new box entry. */
   onSaveCurrent: () => void;
   makeSetup: (m: ImportedMon) => Setup;
+  /** A save was read and its graveyard boxes chosen: ask to import it (and use its difficulty and top level). */
+  onSaveFile: (h: DecodedHandoff, difficulty: string, highestLevel: number) => void;
 }) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [save, setSave] = useState<{ name: string; data: InclementSave } | null>(null);
+  const [graveyard, setGraveyard] = useState<number[]>(loadGraveyard);
+  const readFile = async (file: File) => {
+    try {
+      const data = readSave(new Uint8Array(await file.arrayBuffer()));
+      setSave({ name: file.name, data });
+      setMessages([]);
+    } catch (e) {
+      setMessages(["", e instanceof SaveError ? e.message : `Couldn't read ${file.name}.`]);
+    }
+  };
+  const importSave = () => {
+    if (!save) return;
+    const s = save.data;
+    const all = [
+      ...s.party.map((m) => ({ ...m, state: "party" as const })),
+      ...s.boxes.flatMap((list, i) => list.map((m) => ({ ...m, state: graveyard.includes(i + 1) ? ("dead" as const) : ("box" as const) }))),
+    ];
+    const h = decodeHandoff({ v: 1, mons: all });
+    h.from = "your save file";
+    h.run = `${s.trainer}, ${save.name}`;
+    if (s.unknown) h.errors.push(`${s.unknown} Pokémon have species numbers Inclement doesn't use (is this another game's save?).`);
+    saveGraveyard(graveyard);
+    const top = Math.max(0, ...all.filter((m) => m.state !== "dead").map((m) => m.level));
+    props.onSaveFile(h, s.difficulty, top);
+    setSave(null);
+  };
   const [text, setText] = useState("");
   const [messages, setMessages] = useState<string[]>([]);
   const { entries, onEntries } = props;
@@ -121,8 +171,29 @@ export function BoxPanel(props: {
       {section("Box", entries.filter((e) => e.state === "box"))}
       {section("Dead", entries.filter((e) => e.state === "dead"))}
       <div className="line">
+        <button onClick={() => fileInput.current?.click()}>Read save file…</button>
         <button onClick={props.onSaveCurrent}>Save the one on the field</button>
+        <input ref={fileInput} type="file" accept=".sav,.srm,.sa1,.fla" hidden
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); e.target.value = ""; }} />
       </div>
+      {save && (
+        <div className="save-pick">
+          <div><b>{save.data.trainer}</b>'s save · {save.data.difficulty} difficulty · {save.data.party.length} in the party</div>
+          <div className="muted small">Tick the PC boxes where you put dead Pokémon (remembered for next time):</div>
+          <div className="toggles">
+            {save.data.boxes.map((list, i) => list.length > 0 && (
+              <button key={i} className={`seg ${graveyard.includes(i + 1) ? "on" : ""}`}
+                onClick={() => setGraveyard((g) => (g.includes(i + 1) ? g.filter((x) => x !== i + 1) : [...g, i + 1]))}>
+                Box {i + 1} ({list.length})
+              </button>
+            ))}
+          </div>
+          <div className="line">
+            <button className="seg on" onClick={importSave}>Continue</button>
+            <button onClick={() => setSave(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
       <details className="extras">
         <summary>Import / export (Showdown format)</summary>
         <textarea className="import" rows={8} value={text} onChange={(e) => setText(e.target.value)}
