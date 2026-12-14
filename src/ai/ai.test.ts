@@ -39,9 +39,12 @@ test("scores are s8: they wrap past 127", () => {
   assert.equal(toS8(100), 100);
 });
 
+// The page stops counting exactly after a time limit and samples instead; tests must not depend on machine speed.
+const NO_TIME_LIMIT = { exactMs: Infinity };
+
 test("Roxanne's Aron vs Marshtomp: picks a move, odds sum to 1, exact", () => {
   const sc = scenario(mon("SPECIES_MARSHTOMP", 16, "ABILITY_TORRENT", ["MOVE_WATER_GUN", "MOVE_MUD_SHOT", "MOVE_TACKLE", "MOVE_GROWL"]), "TRAINER_ROXANNE_1", 16);
-  const r = predictTurn(() => buildState(sc), 1);
+  const r = predictTurn(() => buildState(sc), 1, NO_TIME_LIMIT);
   assert.equal(r.method, "exact");
   const sum = r.choices.reduce((t, c) => t + c.p, 0);
   assert.ok(Math.abs(sum - 1) < 1e-9);
@@ -52,8 +55,8 @@ test("Roxanne's Aron vs Marshtomp: picks a move, odds sum to 1, exact", () => {
 
 test("the same scenario gives the same odds twice (state is rebuilt per run)", () => {
   const sc = scenario(mon("SPECIES_SWAMPERT", 50, "ABILITY_TORRENT", ["MOVE_EARTHQUAKE", "MOVE_SURF", "MOVE_ICE_BEAM"]), "TRAINER_ROXANNE_1", 15);
-  const a = predictTurn(() => buildState(sc), 1);
-  const b = predictTurn(() => buildState(sc), 1);
+  const a = predictTurn(() => buildState(sc), 1, NO_TIME_LIMIT);
+  const b = predictTurn(() => buildState(sc), 1, NO_TIME_LIMIT);
   assert.deepEqual(a.choices, b.choices);
 });
 
