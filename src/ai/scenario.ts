@@ -35,7 +35,7 @@ export interface ScenarioSide {
   party: ScenarioMon[];
   /** Party index of the Pokémon on the field (two in doubles). */
   active: number[];
-  side: Side & { spikes?: number; toxicSpikes?: number; stealthRock?: boolean; stickyWeb?: boolean; safeguard?: boolean; mist?: boolean };
+  side: Side;
 }
 
 export interface Scenario {

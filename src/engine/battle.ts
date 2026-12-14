@@ -64,6 +64,13 @@ export interface Side {
   auroraVeil?: boolean;
   tailwind?: boolean;
   luckyChant?: boolean;
+  safeguard?: boolean;
+  mist?: boolean;
+  /** Entry hazards on this side: they hit a Pokémon switching in here. */
+  spikes?: number; // 0-3 layers
+  toxicSpikes?: number; // 0-2 layers
+  stealthRock?: boolean;
+  stickyWeb?: boolean;
 }
 
 export type WeatherKind = "none" | "rain" | "sun" | "sand" | "hail" | "strongWinds";
@@ -76,6 +83,8 @@ export interface Field {
   weatherSource: WeatherSource;
   terrain: Terrain;
   gravity?: boolean;
+  /** No effect on damage; the AI reads it. */
+  trickRoom?: boolean;
   magicRoom?: boolean;
   wonderRoom?: boolean;
   ionDeluge?: boolean;

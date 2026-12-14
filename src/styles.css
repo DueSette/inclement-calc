@@ -389,3 +389,14 @@ details summary {
   color: var(--muted);
   font-size: 0.85em;
 }
+
+.toggles.center-row {
+  justify-content: center;
+}
+.toggles .segmented {
+  margin: 0;
+}
+.toggles .segmented .seg {
+  padding: 2px 8px;
+  font-size: 0.9em;
+}

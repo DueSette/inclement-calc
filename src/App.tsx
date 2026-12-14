@@ -12,6 +12,7 @@ import {
 } from "./data/inclement.ts";
 import { calculateDamage, type DamageResult } from "./engine/damage.ts";
 import { koSummary } from "./engine/ko.ts";
+import { entryHazardDamage } from "./engine/hazards.ts";
 import { calcStats } from "./engine/stats.ts";
 import { AiPanel } from "./AiPanel.tsx";
 import { Segmented, Toggle, clamp, speciesLabel } from "./ui.tsx";
@@ -139,6 +140,7 @@ interface EnemyTrainer {
 }
 
 type Ctx = Partial<MoveContext>;
+type Rooms = Pick<Field, "trickRoom" | "gravity" | "magicRoom" | "wonderRoom">;
 const ctxOf = (s: Setup): Ctx => ({ damageTaken: s.damageTaken || undefined, beatUpParty: s.party });
 
 // ---------- App ----------
@@ -165,9 +167,10 @@ export default function App() {
   const [weatherSource, setWeatherSource] = useState<WeatherSource>("move");
   const [terrain, setTerrain] = useState<Terrain>("none");
   const [doubles, setDoubles] = useState(false);
+  const [rooms, setRooms] = useState<Rooms>({});
   const [selected, setSelected] = useState<{ side: "player" | "enemy"; index: number }>({ side: "player", index: 0 });
 
-  const field: Field = { weather, weatherSource, terrain, doubles };
+  const field: Field = { weather, weatherSource, terrain, doubles, ...rooms };
   const pSel = doubles ? player.sel : 0;
   const eSel = doubles ? enemy.sel : 0;
   const pMon = player.slots[pSel];
@@ -234,16 +237,18 @@ export default function App() {
         <MonPanel title="Your Pokémon" state={player} doubles={doubles} battler={pBattler}
           onSel={(i) => setPlayer((st) => ({ ...st, sel: i }))}
           onChange={(s) => updateSlot("player", pSel, s)}
-          onSide={(side) => setPlayer((st) => ({ ...st, side }))} />
+          onSide={(side) => setPlayer((st) => ({ ...st, side }))} field={field} />
 
         <div className="center">
           <FieldPanel doubles={doubles} setDoubles={setDoubles} weather={weather} setWeather={setWeather}
-            weatherSource={weatherSource} setWeatherSource={setWeatherSource} terrain={terrain} setTerrain={setTerrain} />
+            weatherSource={weatherSource} setWeatherSource={setWeatherSource} terrain={terrain} setTerrain={setTerrain}
+            rooms={rooms} setRooms={setRooms} />
           {enemyTrainer ? (
             <AiPanel trainer={enemyTrainer.trainer} doubles={doubles}
               enemyParty={enemyTrainer.party} enemyActive={enemyTrainer.active}
               enemyOnField={enemy.slots} aiSlot={eSel} onAiSlot={(i) => setEnemy((st) => ({ ...st, sel: i }))}
               players={player.slots} weather={weather} weatherSource={weatherSource} terrain={terrain}
+              trickRoom={rooms.trickRoom} gravity={rooms.gravity}
               playerSide={player.side} enemySide={enemy.side} />
           ) : (
             <section className="panel">
@@ -256,7 +261,7 @@ export default function App() {
         <MonPanel title="Opponent" state={enemy} doubles={doubles} battler={eBattler}
           onSel={(i) => setEnemy((st) => ({ ...st, sel: i }))}
           onChange={(s) => updateSlot("enemy", eSel, s)}
-          onSide={(side) => setEnemy((st) => ({ ...st, side }))}
+          onSide={(side) => setEnemy((st) => ({ ...st, side }))} field={field}
           header={<TrainerLoader onLoad={loadTrainerMon} />} />
       </div>
       <Footer />
@@ -325,7 +330,15 @@ function MainResult(props: {
   const max = props.defender.stats.hp;
   const lo = r.rolls[0];
   const hi = r.rolls[r.rolls.length - 1];
-  const ko = koSummary(r, props.defender);
+  // Entry hazards on the defender's side count as it switching in: less HP, so no Sturdy / Focus Sash.
+  const hz = entryHazardDamage(props.defender, props.battle.defenderSide, props.battle.field);
+  let ko = koSummary(r, props.defender);
+  if (hz.damage > 0) {
+    const after = { ...props.defender, hp: Math.max(0, props.defender.hp - hz.damage) };
+    const k = after.hp > 0 ? koSummary(calculateDamage({ ...props.battle, defender: after }, move, props.ctx), after) : null;
+    const what = hz.parts.join(" and ");
+    ko = k ? { ...k, text: `${k.text} after ${what}` } : { best: 0, worst: 0, firstUseKo: 1, text: `${what} alone KO it` };
+  }
   const crit = r.fixed ? null : calculateDamage(props.battle, move, { ...props.ctx, isCrit: true });
   const extras = [
     r.hits && `${r.hits.map((h) => h.count).join("/")} hits${r.hits.length > 1 ? ` (${r.hits.map((h) => `${Math.round(h.chance * 100)}%`).join("/")})` : ""}, damage per hit`,
@@ -357,7 +370,12 @@ function FieldPanel(p: {
   setWeatherSource: (v: WeatherSource) => void;
   terrain: Terrain;
   setTerrain: (v: Terrain) => void;
+  rooms: Rooms;
+  setRooms: (v: Rooms) => void;
 }) {
+  const room = (k: keyof Rooms, label: string) => (
+    <Toggle label={label} value={!!p.rooms[k]} onChange={(v) => p.setRooms({ ...p.rooms, [k]: v })} />
+  );
   return (
     <section className="panel field">
       <h2>Field</h2>
@@ -380,6 +398,12 @@ function FieldPanel(p: {
           { value: "none", label: "No terrain" }, { value: "electric", label: "Electric" }, { value: "grassy", label: "Grassy" },
           { value: "misty", label: "Misty" }, { value: "psychic", label: "Psychic" },
         ]} />
+      <div className="toggles center-row">
+        {room("trickRoom", "Trick Room")}
+        {room("gravity", "Gravity")}
+        {room("magicRoom", "Magic Room")}
+        {room("wonderRoom", "Wonder Room")}
+      </div>
     </section>
   );
 }
@@ -431,6 +455,7 @@ function MonPanel(props: {
   onSel: (i: number) => void;
   onChange: (s: Setup) => void;
   onSide: (s: Side) => void;
+  field: Field;
   header?: ReactNode;
 }) {
   const sel = props.doubles ? props.state.sel : 0;
@@ -438,6 +463,8 @@ function MonPanel(props: {
   const { onChange, battler } = props;
   const side = props.state.side;
   const set = <K extends keyof Setup>(k: K, v: Setup[K]) => onChange({ ...s, [k]: v });
+  const sideSet = <K extends keyof Side>(k: K, v: Side[K]) => props.onSide({ ...side, [k]: v });
+  const hazard = entryHazardDamage(battler, side, props.field);
   const sp = species[s.species];
   const slotAbilities = [...new Set(sp.abilities.filter((a): a is string => !!a))];
   return (
@@ -534,13 +561,36 @@ function MonPanel(props: {
         </tbody>
       </table>
 
+      <h3>This side of the field</h3>
+      <div className="toggles">
+        <span className="muted small">Hazards</span>
+        <Toggle label="Stealth Rock" value={!!side.stealthRock} onChange={(v) => sideSet("stealthRock", v)} />
+        <Segmented value={String(side.spikes ?? 0)} onChange={(v) => sideSet("spikes", +v)}
+          options={[0, 1, 2, 3].map((n) => ({ value: String(n), label: n ? `Spikes ${n}` : "No Spikes" }))} />
+        <Segmented value={String(side.toxicSpikes ?? 0)} onChange={(v) => sideSet("toxicSpikes", +v)}
+          options={[0, 1, 2].map((n) => ({ value: String(n), label: n ? `Toxic Spikes ${n}` : "No Toxic Spikes" }))} />
+        <Toggle label="Sticky Web" value={!!side.stickyWeb} onChange={(v) => sideSet("stickyWeb", v)} />
+      </div>
+      {hazard.damage > 0 && (
+        <div className="muted small">
+          Switching in costs {speciesLabel(s.species)} {hazard.damage} HP
+          ({pctOf(hazard.damage, battler.stats.hp)}%, {hazard.parts.join(" + ")}). Damage results against it count this.
+        </div>
+      )}
+      <div className="toggles">
+        <span className="muted small">Screens etc.</span>
+        <Toggle label="Reflect" value={!!side.reflect} onChange={(v) => sideSet("reflect", v)} />
+        <Toggle label="Light Screen" value={!!side.lightScreen} onChange={(v) => sideSet("lightScreen", v)} />
+        <Toggle label="Aurora Veil" value={!!side.auroraVeil} onChange={(v) => sideSet("auroraVeil", v)} />
+        <Toggle label="Tailwind" value={!!side.tailwind} onChange={(v) => sideSet("tailwind", v)} />
+        <Toggle label="Safeguard" value={!!side.safeguard} onChange={(v) => sideSet("safeguard", v)} />
+        <Toggle label="Mist" value={!!side.mist} onChange={(v) => sideSet("mist", v)} />
+        <Toggle label="Lucky Chant" value={!!side.luckyChant} onChange={(v) => sideSet("luckyChant", v)} />
+      </div>
+
       <details className="extras">
-        <summary>Side and other conditions</summary>
+        <summary>Other conditions</summary>
         <div className="toggles">
-          <Toggle label="Reflect" value={!!side.reflect} onChange={(v) => props.onSide({ ...side, reflect: v })} />
-          <Toggle label="Light Screen" value={!!side.lightScreen} onChange={(v) => props.onSide({ ...side, lightScreen: v })} />
-          <Toggle label="Aurora Veil" value={!!side.auroraVeil} onChange={(v) => props.onSide({ ...side, auroraVeil: v })} />
-          <Toggle label="Lucky Chant" value={!!side.luckyChant} onChange={(v) => props.onSide({ ...side, luckyChant: v })} />
           <Toggle label="Focus Energy" value={s.focusEnergy} onChange={(v) => set("focusEnergy", v)} />
         </div>
         <label className="inline">Damage taken (Counter, Metal Burst, Bide)

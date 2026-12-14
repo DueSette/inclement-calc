@@ -258,3 +258,24 @@ test("Judgment / Multi-Attack take the plate's / memory's type", () => {
   const m = calculateDamage({ attacker: b("SPECIES_SILVALLY", "ITEM_FIRE_MEMORY"), defender: b("SPECIES_SCIZOR", null), field, attackerSide: {}, defenderSide: {} }, "MOVE_MULTI_ATTACK");
   assert.equal(m.moveType, "Fire");
 });
+
+// ---------- Entry hazards (switch-in effects, battle_script_commands.c) ----------
+
+test("entry hazards: Spikes layers, Stealth Rock by type, Flying / Levitate / Boots / Magic Guard", async () => {
+  const { entryHazardDamage } = await import("./hazards.ts");
+  const f = { weather: "none", weatherSource: "move", terrain: "none" } as const;
+  const mon = (species: string, hp: number, extra: Partial<Battler> = {}): Battler =>
+    ({ species, level: 50, stats: { hp, atk: 1, def: 1, spa: 1, spd: 1, spe: 1 }, hp, ability: "ABILITY_NONE", item: null, status: "none", ...extra });
+  const sr = { stealthRock: true };
+  // Charizard (Fire/Flying, 4x Rock): 1/2. Steelix (Steel/Ground, 1/4x): 1/32, at least 1.
+  assert.equal(entryHazardDamage(mon("SPECIES_CHARIZARD", 160), sr, f).damage, 80);
+  assert.equal(entryHazardDamage(mon("SPECIES_STEELIX", 20), sr, f).damage, 1);
+  // Spikes 1/2/3 layers: 1/8, 1/6, 1/4. Flying and Levitate are not hit, unless Gravity grounds them.
+  assert.deepEqual([1, 2, 3].map((n) => entryHazardDamage(mon("SPECIES_SWAMPERT", 240), { spikes: n }, f).damage), [30, 40, 60]);
+  assert.equal(entryHazardDamage(mon("SPECIES_CHARIZARD", 160), { spikes: 3 }, f).damage, 0);
+  assert.equal(entryHazardDamage(mon("SPECIES_SWAMPERT", 240, { ability: "ABILITY_LEVITATE" }), { spikes: 1 }, f).damage, 0);
+  assert.equal(entryHazardDamage(mon("SPECIES_CHARIZARD", 160), { spikes: 1 }, { ...f, gravity: true }).damage, 20);
+  // Magic Guard and Heavy-Duty Boots block both.
+  assert.equal(entryHazardDamage(mon("SPECIES_SWAMPERT", 240, { ability: "ABILITY_MAGIC_GUARD" }), { spikes: 3, ...sr }, f).damage, 0);
+  assert.equal(entryHazardDamage(mon("SPECIES_SWAMPERT", 240, { item: "ITEM_HEAVY_DUTY_BOOTS" }), { spikes: 3, ...sr }, f).damage, 0);
+});
