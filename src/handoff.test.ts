@@ -42,3 +42,19 @@ test("NuzDiary hand-off: no fragment, other game", () => {
   const d = decodeHandoff({ ...sample, game: "emerald", mons: [] });
   assert.match(d.errors[0], /for Inclement Emerald/);
 });
+
+test("NuzDiary hand-off: trainer, level and difficulty", async () => {
+  const { matchTrainer } = await import("./handoff.ts");
+  const d = decodeHandoff({ v: 1, mons: [], trainer: { name: "Leader Roxanne", location: "Rustboro City", species: ["Aron", "Tyrunt", "Nosepass"] }, playerLevel: 14, difficulty: "challenge" });
+  assert.equal(d.trainer, "TRAINER_ROXANNE_1");
+  assert.equal(d.playerLevel, 14);
+  assert.equal(d.difficulty, "Challenge");
+  // Rivals: the species pick the starter variant; Spenser: the location picks Fortree; & spelled with spaces.
+  const may = (await import("./data/inclement.ts")).trainers.BRENDAN_TORCHIC_METEOR_FALLS.party.map((m) => ({ name: m.species.replace("SPECIES_", "").toLowerCase() }));
+  assert.equal(matchTrainer({ name: "Brendan", location: "Meteor Falls", species: may }), "BRENDAN_TORCHIC_METEOR_FALLS");
+  assert.equal(matchTrainer({ name: "Spenser", location: "Fortree City" }), "TRAINER_SPENSER_FORTREE");
+  assert.equal(matchTrainer({ name: "Tate & Liza", double: true }), "TRAINER_TATE_AND_LIZA_1");
+  const missing = decodeHandoff({ v: 1, mons: [], trainer: { name: "Nobody" } });
+  assert.equal(missing.trainer, undefined);
+  assert.equal(missing.trainerMissing, "Nobody");
+});

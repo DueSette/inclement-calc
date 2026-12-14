@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   abilities,
   items,
@@ -188,42 +188,52 @@ export default function App() {
   const [difficulty, setDifficulty] = useState("Hard");
   const [playerLevel, setPlayerLevel] = useState(15);
   useEffect(() => saveBox(box), [box]);
-  // Opened from NuzDiary (#nuzdiary=...): ask before changing the saved Pokémon.
-  const [handoff, setHandoff] = useState<DecodedHandoff | null>(() => {
-    try {
-      const h = handoffFromHash(window.location.hash);
-      return h ? decodeHandoff(h) : null;
-    } catch {
-      return { mons: [], errors: ["The NuzDiary link couldn't be read (it may have been cut short)."] };
-    }
-  });
-  // A calc tab that's already open only sees the fragment change.
-  useEffect(() => {
-    const onHash = () => {
-      try {
-        const h = handoffFromHash(window.location.hash);
-        if (h) setHandoff(decodeHandoff(h));
-      } catch {
-        setHandoff({ mons: [], errors: ["The NuzDiary link couldn't be read (it may have been cut short)."] });
-      }
-    };
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, []);
+  const [trainerKey, setTrainerKey] = useState("TRAINER_ROXANNE_1");
+  const boxRef = useRef(box);
+  boxRef.current = box;
+  // Opened from NuzDiary (#nuzdiary=...): the import prompt, when one is needed.
+  const [handoff, setHandoff] = useState<DecodedHandoff | null>(null);
+  const clearHash = () => history.replaceState(null, "", window.location.pathname + window.location.search);
   const closeHandoff = () => {
     setHandoff(null);
-    history.replaceState(null, "", window.location.pathname + window.location.search);
+    clearHash();
   };
+
+  /** Loads a trainer's team on the opponent side: its lead (and partner, in a double battle) on the field. */
+  const openFight = (key: string, level: number, diff: string) => {
+    const t = trainers[key];
+    const party = t.party.map((m) => fromTrainerMon(m, level, diff, t.party));
+    setTrainerKey(key);
+    if (t.double && party.length >= 2) {
+      setDoubles(true);
+      setEnemy((st) => ({ ...st, slots: [party[0], party[1]], sel: 0 }));
+      setEnemyTrainer({ trainer: key, party, active: [0, 1] });
+    } else {
+      setDoubles(false);
+      setEnemy((st) => ({ ...st, slots: [party[0], st.slots[1]], sel: 0 }));
+      setEnemyTrainer({ trainer: key, party, active: [0, -1] });
+    }
+  };
+
   const applyHandoff = (h: DecodedHandoff, replace: boolean) => {
-    const next = replace ? [] : [...box];
+    const next = replace ? [] : [...boxRef.current];
+    const ids: string[] = [];
     for (const d of h.mons) {
       const build = buildOf(fromImported(d.mon));
       const at = d.pid !== undefined ? next.findIndex((e) => e.pid === d.pid) : -1;
-      if (at >= 0) next[at] = { ...next[at], nickname: d.mon.nickname, state: d.state, setup: build };
-      else next.push({ id: newId(), pid: d.pid, nickname: d.mon.nickname, state: d.state, setup: build });
+      if (at >= 0) {
+        next[at] = { ...next[at], nickname: d.mon.nickname, state: d.state, setup: build };
+        ids.push(next[at].id);
+      } else {
+        const id = newId();
+        next.push({ id, pid: d.pid, nickname: d.mon.nickname, state: d.state, setup: build });
+        ids.push(id);
+      }
     }
     setBox(next);
-    // Pokémon already on the field from the box get the new build; their HP, status and boosts stay.
+    // The first living party members go on the field (slot A, and B in doubles); others already on the field
+    // from the box get the new build, keeping their HP, status and boosts.
+    const lead = h.mons.map((d, i) => (d.state === "party" ? next.find((e) => e.id === ids[i]) : undefined)).filter((e): e is BoxEntry => !!e);
     setPlayer((st) => {
       const slots = st.slots.map((s) => {
         const e = s.boxId ? next.find((x) => x.id === s.boxId) : undefined;
@@ -231,10 +241,45 @@ export default function App() {
           ? { ...e.setup, hpPercent: s.hpPercent, status: s.status, stages: s.stages, boxId: e.id }
           : s;
       }) as [Setup, Setup];
-      return { ...st, slots };
+      if (lead[0]) slots[0] = { ...lead[0].setup, boxId: lead[0].id };
+      if (lead[1]) slots[1] = { ...lead[1].setup, boxId: lead[1].id };
+      return { ...st, slots, sel: lead.length ? 0 : st.sel };
     });
     closeHandoff();
   };
+
+  /** A hand-off arrived: open the fight, then update silently, or ask when there are new Pokémon. */
+  const receiveHandoff = (h: DecodedHandoff) => {
+    const diff = h.difficulty ?? difficulty;
+    const level = h.playerLevel ?? playerLevel;
+    if (h.difficulty) setDifficulty(h.difficulty);
+    if (h.playerLevel) setPlayerLevel(h.playerLevel);
+    if (h.trainer) openFight(h.trainer, level, diff);
+    if (h.trainerMissing) h.errors.unshift(`Couldn't find the trainer "${h.trainerMissing}" in Inclement's data: pick it in the opponent's panel.`);
+    const saved = boxRef.current;
+    const allKnown = h.mons.length > 0 && h.mons.every((m) => m.pid !== undefined && saved.some((e) => e.pid === m.pid));
+    if (allKnown) applyHandoff(h, false); // clicked often from NuzDiary: no prompt for Pokémon already saved
+    if (!allKnown && h.mons.length) setHandoff(h); // new Pokémon: ask
+    else if (h.errors.length) setHandoff({ ...h, mons: [] }); // just the notes
+    else clearHash();
+  };
+  const readHash = () => {
+    try {
+      const h = handoffFromHash(window.location.hash);
+      if (h) receiveHandoff(decodeHandoff(h));
+    } catch {
+      setHandoff({ mons: [], errors: ["The NuzDiary link couldn't be read (it may have been cut short)."] });
+    }
+  };
+  // On load, and when a calc tab that's already open gets a new link (only the fragment changes).
+  const readHashRef = useRef(readHash);
+  readHashRef.current = readHash;
+  useEffect(() => {
+    readHashRef.current();
+    const onHash = () => readHashRef.current();
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   const [weather, setWeather] = useState<WeatherKind>("none");
   const [weatherSource, setWeatherSource] = useState<WeatherSource>("move");
   const [terrain, setTerrain] = useState<Terrain>("none");
@@ -361,7 +406,7 @@ export default function App() {
           onChange={(s) => updateSlot("enemy", eSel, s)}
           onSide={(side) => setEnemy((st) => ({ ...st, side }))} field={field} others={[eAlly, pBattler, pAlly]}
           header={<TrainerLoader onLoad={loadTrainerMon} difficulty={difficulty} setDifficulty={setDifficulty}
-            playerLevel={playerLevel} setPlayerLevel={setPlayerLevel} />} />
+            playerLevel={playerLevel} setPlayerLevel={setPlayerLevel} trainer={trainerKey} setTrainer={setTrainerKey} />} />
       </div>
       <Footer />
     </main>
@@ -547,14 +592,15 @@ function FieldPanel(p: {
 
 // ---------- Trainer loader (opponent panel) ----------
 
-function TrainerLoader({ onLoad, difficulty, setDifficulty, playerLevel, setPlayerLevel }: {
+function TrainerLoader({ onLoad, difficulty, setDifficulty, playerLevel, setPlayerLevel, trainer, setTrainer }: {
   onLoad: (trainer: string, party: Setup[], index: number, isDouble: boolean) => void;
   difficulty: string;
   setDifficulty: (d: string) => void;
   playerLevel: number;
   setPlayerLevel: (n: number) => void;
+  trainer: string;
+  setTrainer: (k: string) => void;
 }) {
-  const [trainer, setTrainer] = useState("TRAINER_ROXANNE_1");
   const t = trainers[trainer];
   return (
     <div className="trainer">

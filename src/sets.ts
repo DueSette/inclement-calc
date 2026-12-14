@@ -74,6 +74,8 @@ function findForm(name: string): string | undefined {
   });
   return ids.sort((a, b) => a.length - b.length)[0];
 }
+/** A species by name, Showdown or game spelling ("Rattata-Alola", "Mr. Mime", "Rotom-Wash"). */
+export const findSpecies = (name: string): string | undefined => speciesIndex.get(norm(name)) ?? findForm(name);
 const moveIndex = index(moves, "MOVE_");
 const itemIndex = index(items, "ITEM_");
 const abilityIndex = index(abilities, "ABILITY_");
@@ -119,7 +121,7 @@ export function parseSets(text: string): ImportResult {
       nickname = paren[1];
       speciesName = paren[2];
     }
-    const sp = speciesIndex.get(norm(speciesName)) ?? findForm(speciesName);
+    const sp = findSpecies(speciesName);
     if (!sp) {
       result.errors.push(`Set ${bi + 1}: unknown Pokémon "${speciesName}"`);
       return;

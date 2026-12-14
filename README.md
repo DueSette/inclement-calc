@@ -47,8 +47,10 @@ trainer loader's difficulty and your highest level from it. The file never leave
 
 NuzDiary can open the calc with a run's Pokémon: `#nuzdiary=<base64url JSON>` in the URL, carrying the save's own
 species, move and item numbers, which the calc decodes with Inclement's tables. The format is described at the top
-of `src/handoff.ts`. The calc asks before adding them, and matches Pokémon by personality value, so a later import
-updates instead of duplicating.
+of `src/handoff.ts`. The calc asks before adding new Pokémon, and matches them by personality value, so a later import
+updates silently instead of duplicating. The link can also name the opposing trainer (matched against Inclement's
+trainers by name, team and location), your level and the difficulty, to open the calc straight on a fight with your
+first living party members on the field.
 
 ## Data
 
