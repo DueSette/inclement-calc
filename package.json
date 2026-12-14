@@ -6,10 +6,15 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "data:download": "sh scripts/download-source.sh",
+    "data:build": "node scripts/build-data.mjs",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "predev": "node scripts/check-data.mjs",
+    "prebuild": "node scripts/check-data.mjs",
+    "pretest": "node scripts/check-data.mjs"
   },
   "dependencies": {
-    "@smogon/calc": "^0.12.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -19,5 +24,6 @@
     "@vitejs/plugin-react": "^6.3.1",
     "typescript": "~6.0.3",
     "vite": "^8.4.2"
-  }
+  },
+  "license": "MIT"
 }

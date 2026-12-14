@@ -1,69 +1,589 @@
-import { useMemo, useState } from "react";
-import { calculate, Generations, Move, Pokemon } from "@smogon/calc";
+import { useMemo, useState, type ReactNode } from "react";
+import {
+  abilities,
+  items,
+  meta,
+  moves,
+  species,
+  trainerMonLevel,
+  trainers,
+  type Stats,
+  type TrainerMon,
+} from "./data/inclement.ts";
+import { calculateDamage, type DamageResult } from "./engine/damage.ts";
+import { koSummary } from "./engine/ko.ts";
+import { calcStats } from "./engine/stats.ts";
+import { AiPanel } from "./AiPanel.tsx";
+import { Segmented, Toggle, clamp, speciesLabel } from "./ui.tsx";
+import type { Battle, Battler, Field, MoveContext, Side, Status, Terrain, WeatherKind, WeatherSource } from "./engine/battle.ts";
 
-// Placeholder data: Smogon's Gen 8 data until Inclement's own data (build step 2) replaces it.
-const gen = Generations.get(8);
-const speciesNames = [...gen.species].map((s) => s.name).sort();
-const moveNames = [...gen.moves].map((m) => m.name).filter((n) => n !== "(No Move)").sort();
+// ---------- Option lists ----------
+
+const speciesOptions = Object.keys(species)
+  .map((k) => ({ value: k, label: speciesLabel(k) }))
+  .sort((a, b) => a.label.localeCompare(b.label));
+const moveOptions = Object.keys(moves)
+  .filter((k) => k !== "MOVE_NONE")
+  .map((k) => ({ value: k, label: moves[k].name }))
+  .sort((a, b) => a.label.localeCompare(b.label));
+const itemOptions = Object.keys(items)
+  .filter((k) => items[k].holdEffect || items[k].pocket === "POCKET_BERRIES")
+  .map((k) => ({ value: k, label: items[k].name }))
+  .sort((a, b) => a.label.localeCompare(b.label));
+const abilityOptions = Object.keys(abilities)
+  .filter((k) => k !== "ABILITY_NONE")
+  .map((k) => ({ value: k, label: abilities[k].name }))
+  .sort((a, b) => a.label.localeCompare(b.label));
+const natureOptions = (meta.natures as string[]).map((n) => ({ value: n, label: n }));
+const trainerOptions = Object.keys(trainers)
+  .filter((k) => trainers[k].party.length)
+  .map((k) => ({ value: k, label: `${trainers[k].class} ${trainers[k].name} (${k.replace("TRAINER_", "")})` }))
+  .sort((a, b) => a.label.localeCompare(b.label));
+
+const STATS: (keyof Stats)[] = ["hp", "atk", "def", "spa", "spd", "spe"];
+const STAT_LABEL: Record<keyof Stats, string> = { hp: "HP", atk: "Attack", def: "Defense", spa: "Sp. Atk", spd: "Sp. Def", spe: "Speed" };
+const STAGE_STATS = ["atk", "def", "spa", "spd", "spe"] as const;
+const STAGES = [6, 5, 4, 3, 2, 1, 0, -1, -2, -3, -4, -5, -6];
+const IV31: Stats = { hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31 };
+const EV0: Stats = { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 };
+const STATUS_LABEL: Record<Status, string> = {
+  none: "Healthy", brn: "Burned", par: "Paralyzed", psn: "Poisoned", tox: "Badly poisoned", slp: "Asleep", frz: "Frozen",
+};
+
+// ---------- One Pokémon's setup ----------
+
+export interface Setup {
+  species: string;
+  level: number;
+  nature: string;
+  ability: string;
+  item: string;
+  ivs: Stats;
+  evs: Stats;
+  hpPercent: number;
+  status: Status;
+  stages: Record<(typeof STAGE_STATS)[number], number>;
+  moves: string[];
+  focusEnergy: boolean;
+  /** Counter, Mirror Coat, Metal Burst, Bide: damage this Pokémon took. */
+  damageTaken: number;
+  /** Beat Up: party members that can hit (the trainer's party when loaded from a trainer). */
+  party?: string[];
+}
+
+function defaultSetup(sp: string, moveList: string[] = []): Setup {
+  const m = [...moveList];
+  while (m.length < 4) m.push("");
+  return {
+    species: sp,
+    level: 50,
+    nature: "Hardy",
+    ability: species[sp].abilities[0] ?? "ABILITY_NONE",
+    item: "",
+    ivs: { ...IV31 },
+    evs: { ...EV0 },
+    hpPercent: 100,
+    status: "none",
+    stages: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 },
+    moves: m.slice(0, 4),
+    focusEnergy: false,
+    damageTaken: 0,
+  };
+}
+
+function fromTrainerMon(mon: TrainerMon, playerLevel: number, difficulty: string, party: TrainerMon[]): Setup {
+  return {
+    ...defaultSetup(mon.species, mon.moves),
+    level: trainerMonLevel(mon, playerLevel),
+    nature: mon.nature ?? "Hardy",
+    ability: mon.ability,
+    item: mon.item ?? "",
+    ivs: { ...mon.ivs },
+    // EVs from the trainer's spread apply on Hard difficulty and above.
+    evs: difficulty === "Normal" ? { ...EV0 } : { ...mon.evs },
+    party: party.map((p) => p.species),
+  };
+}
+
+function toBattler(s: Setup): Battler {
+  const stats = calcStats(s.species, s.level, s.ivs, s.evs, s.nature);
+  return {
+    species: s.species,
+    level: s.level,
+    stats,
+    hp: Math.max(1, Math.floor((stats.hp * s.hpPercent) / 100)),
+    ability: s.ability,
+    item: s.item || null,
+    status: s.status,
+    stages: s.stages,
+    ivs: s.ivs,
+    focusEnergy: s.focusEnergy,
+  };
+}
+
+// ---------- A side: two slots (B only in doubles) and its field conditions ----------
+
+interface SideState {
+  slots: [Setup, Setup];
+  /** Slot shown and used in the calculations (0 = A, 1 = B). */
+  sel: number;
+  side: Side;
+}
+
+/** Set when the opponent came from a trainer: the AI needs the whole party. */
+interface EnemyTrainer {
+  trainer: string;
+  party: Setup[];
+  /** Party index in each slot (-1 = not from this trainer's party). */
+  active: [number, number];
+}
+
+type Ctx = Partial<MoveContext>;
+const ctxOf = (s: Setup): Ctx => ({ damageTaken: s.damageTaken || undefined, beatUpParty: s.party });
+
+// ---------- App ----------
 
 export default function App() {
-  const [attacker, setAttacker] = useState("Swampert");
-  const [defender, setDefender] = useState("Metagross");
-  const [move, setMove] = useState("Earthquake");
-  const [level, setLevel] = useState(50);
+  const [player, setPlayer] = useState<SideState>(() => ({
+    slots: [
+      defaultSetup("SPECIES_SWAMPERT", ["MOVE_EARTHQUAKE", "MOVE_SURF", "MOVE_ICE_BEAM"]),
+      defaultSetup("SPECIES_GARDEVOIR", ["MOVE_PSYCHIC", "MOVE_MOONBLAST", "MOVE_THUNDERBOLT"]),
+    ],
+    sel: 0,
+    side: {},
+  }));
+  const [enemy, setEnemy] = useState<SideState>(() => ({
+    slots: [
+      defaultSetup("SPECIES_METAGROSS", ["MOVE_METEOR_MASH", "MOVE_ZEN_HEADBUTT"]),
+      defaultSetup("SPECIES_SALAMENCE", ["MOVE_DRAGON_CLAW", "MOVE_EARTHQUAKE"]),
+    ],
+    sel: 0,
+    side: {},
+  }));
+  const [enemyTrainer, setEnemyTrainer] = useState<EnemyTrainer | null>(null);
+  const [weather, setWeather] = useState<WeatherKind>("none");
+  const [weatherSource, setWeatherSource] = useState<WeatherSource>("move");
+  const [terrain, setTerrain] = useState<Terrain>("none");
+  const [doubles, setDoubles] = useState(false);
+  const [selected, setSelected] = useState<{ side: "player" | "enemy"; index: number }>({ side: "player", index: 0 });
 
-  const result = useMemo(() => {
-    try {
-      const r = calculate(
-        gen,
-        new Pokemon(gen, attacker, { level }),
-        new Pokemon(gen, defender, { level }),
-        new Move(gen, move),
-      );
-      return r.fullDesc();
-    } catch (e) {
-      return `Can't calculate: ${(e as Error).message}`;
+  const field: Field = { weather, weatherSource, terrain, doubles };
+  const pSel = doubles ? player.sel : 0;
+  const eSel = doubles ? enemy.sel : 0;
+  const pMon = player.slots[pSel];
+  const eMon = enemy.slots[eSel];
+  const pBattler = useMemo(() => toBattler(pMon), [pMon]);
+  const eBattler = useMemo(() => toBattler(eMon), [eMon]);
+  // In doubles the other slot of each side is the partner (Friend Guard, Battery, Helping Hand-style boosts...).
+  const pAlly = useMemo(() => (doubles ? toBattler(player.slots[1 - pSel]) : undefined), [doubles, player.slots, pSel]);
+  const eAlly = useMemo(() => (doubles ? toBattler(enemy.slots[1 - eSel]) : undefined), [doubles, enemy.slots, eSel]);
+
+  const playerBattle: Battle = { field, attacker: pBattler, defender: eBattler, attackerSide: player.side, defenderSide: enemy.side, attackerAlly: pAlly, defenderAlly: eAlly };
+  const enemyBattle: Battle = { field, attacker: eBattler, defender: pBattler, attackerSide: enemy.side, defenderSide: player.side, attackerAlly: eAlly, defenderAlly: pAlly };
+  const resultsOf = (battle: Battle, s: Setup) => s.moves.map((m) => (m ? calculateDamage(battle, m, ctxOf(s)) : null));
+  const pResults = resultsOf(playerBattle, pMon);
+  const eResults = resultsOf(enemyBattle, eMon);
+
+  const updateSlot = (which: "player" | "enemy", slot: number, s: Setup) => {
+    const set = which === "player" ? setPlayer : setEnemy;
+    set((st) => ({ ...st, slots: (slot === 0 ? [s, st.slots[1]] : [st.slots[0], s]) as [Setup, Setup] }));
+  };
+
+  const loadTrainerMon = (trainer: string, party: Setup[], index: number, isDouble: boolean) => {
+    if (isDouble && party.length >= 2 && !(enemyTrainer?.trainer === trainer && doubles)) {
+      // First load from a double-battle trainer: send out the clicked Pokémon with a partner.
+      const second = index === 0 ? 1 : 0;
+      setDoubles(true);
+      setEnemy((st) => ({ ...st, slots: [party[index], party[second]], sel: 0 }));
+      setEnemyTrainer({ trainer, party, active: [index, second] });
+      return;
     }
-  }, [attacker, defender, move, level]);
+    const slot = doubles ? enemy.sel : 0;
+    updateSlot("enemy", slot, party[index]);
+    setEnemyTrainer((et) => {
+      const active: [number, number] = et && et.trainer === trainer ? [et.active[0], et.active[1]] : [-1, -1];
+      active[slot] = index;
+      if (active[1 - slot] === index) active[1 - slot] = -1;
+      return { trainer, party, active };
+    });
+  };
+
+  const isPlayer = selected.side === "player";
+  const selSetup = isPlayer ? pMon : eMon;
+  const selIndex = selSetup.moves[selected.index] ? selected.index : selSetup.moves.findIndex(Boolean);
 
   return (
     <main>
-      <h1>Inclement Emerald Calc</h1>
-      <p className="note">Skeleton: Smogon's Gen 8 data for now, not Inclement's yet.</p>
-      <div className="row">
-        <Pick label="Attacker" value={attacker} options={speciesNames} onChange={setAttacker} />
-        <Pick label="Move" value={move} options={moveNames} onChange={setMove} />
-        <Pick label="Defender" value={defender} options={speciesNames} onChange={setDefender} />
-        <label>
-          Level
-          <input
-            type="number"
-            min={1}
-            max={100}
-            value={level}
-            onChange={(e) => setLevel(Math.min(100, Math.max(1, Number(e.target.value) || 1)))}
-          />
-        </label>
+      <header className="topbar">
+        <h1>Inclement Emerald Calc</h1>
+        <span className="muted">Damage and AI from Inclement Emerald's own source (v1.13)</span>
+      </header>
+
+      <section className="movebar">
+        <MoveButtons setup={pMon} results={pResults} defender={eBattler} align="left"
+          selected={isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "player", index: i })} />
+        <MoveButtons setup={eMon} results={eResults} defender={pBattler} align="right"
+          selected={!isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "enemy", index: i })} />
+      </section>
+
+      <MainResult attacker={selSetup} defenderSetup={isPlayer ? eMon : pMon} index={selIndex}
+        result={selIndex >= 0 ? (isPlayer ? pResults : eResults)[selIndex] : null}
+        defender={isPlayer ? eBattler : pBattler} battle={isPlayer ? playerBattle : enemyBattle} ctx={ctxOf(selSetup)} />
+
+      <div className="grid">
+        <MonPanel title="Your Pokémon" state={player} doubles={doubles} battler={pBattler}
+          onSel={(i) => setPlayer((st) => ({ ...st, sel: i }))}
+          onChange={(s) => updateSlot("player", pSel, s)}
+          onSide={(side) => setPlayer((st) => ({ ...st, side }))} />
+
+        <div className="center">
+          <FieldPanel doubles={doubles} setDoubles={setDoubles} weather={weather} setWeather={setWeather}
+            weatherSource={weatherSource} setWeatherSource={setWeatherSource} terrain={terrain} setTerrain={setTerrain} />
+          {enemyTrainer ? (
+            <AiPanel trainer={enemyTrainer.trainer} doubles={doubles}
+              enemyParty={enemyTrainer.party} enemyActive={enemyTrainer.active}
+              enemyOnField={enemy.slots} aiSlot={eSel} onAiSlot={(i) => setEnemy((st) => ({ ...st, sel: i }))}
+              players={player.slots} weather={weather} weatherSource={weatherSource} terrain={terrain}
+              playerSide={player.side} enemySide={enemy.side} />
+          ) : (
+            <section className="panel">
+              <h2>AI</h2>
+              <p className="muted">Load a trainer's Pokémon in the opponent's panel to see what the AI will do.</p>
+            </section>
+          )}
+        </div>
+
+        <MonPanel title="Opponent" state={enemy} doubles={doubles} battler={eBattler}
+          onSel={(i) => setEnemy((st) => ({ ...st, sel: i }))}
+          onChange={(s) => updateSlot("enemy", eSel, s)}
+          onSide={(side) => setEnemy((st) => ({ ...st, side }))}
+          header={<TrainerLoader onLoad={loadTrainerMon} />} />
       </div>
-      <output>{result}</output>
+      <Footer />
     </main>
   );
 }
 
-function Pick(props: {
-  label: string;
-  value: string;
-  options: string[];
-  onChange: (v: string) => void;
+// ---------- Move buttons (top bar) ----------
+
+const pctOf = (n: number, max: number) => ((100 * n) / max).toFixed(1);
+
+function rangeText(r: DamageResult | null, defender: Battler): string {
+  if (!r) return "";
+  if (!r.rolls.length) return r.note?.startsWith("Status move") ? "status" : r.note ?? "—";
+  const max = defender.stats.hp;
+  const lo = r.rolls[0];
+  const hi = r.rolls[r.rolls.length - 1];
+  return lo === hi ? `${pctOf(lo, max)}%` : `${pctOf(lo, max)} – ${pctOf(hi, max)}%`;
+}
+
+function MoveButtons(props: {
+  setup: Setup;
+  results: (DamageResult | null)[];
+  defender: Battler;
+  align: "left" | "right";
+  selected: number;
+  onPick: (i: number) => void;
 }) {
   return (
-    <label>
-      {props.label}
-      <select value={props.value} onChange={(e) => props.onChange(e.target.value)}>
-        {props.options.map((o) => (
-          <option key={o}>{o}</option>
-        ))}
+    <div className={`moves ${props.align}`}>
+      <div className="moves-title">{speciesLabel(props.setup.species)}</div>
+      {props.setup.moves.map((m, i) => (
+        <div key={i} className="move-row">
+          <button className={`seg move-btn ${props.selected === i ? "on" : ""}`} disabled={!m} onClick={() => props.onPick(i)}>
+            {m ? moves[m].name : "(No Move)"}
+          </button>
+          <span className="move-dmg">{m ? rangeText(props.results[i], props.defender) : "—"}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ---------- The selected move's full result ----------
+
+function MainResult(props: {
+  attacker: Setup;
+  defenderSetup: Setup;
+  index: number;
+  result: DamageResult | null;
+  defender: Battler;
+  battle: Battle;
+  ctx: Ctx;
+}) {
+  const r = props.result;
+  if (!r || props.index < 0) return <section className="main-result muted">Pick a move above.</section>;
+  const move = props.attacker.moves[props.index];
+  const head = `${speciesLabel(props.attacker.species)} ${moves[move].name} vs. ${speciesLabel(props.defenderSetup.species)}`;
+  if (!r.rolls.length) {
+    return (
+      <section className="main-result">
+        <div className="main-line">{head}: {r.note ?? "no damage"}</div>
+      </section>
+    );
+  }
+  const max = props.defender.stats.hp;
+  const lo = r.rolls[0];
+  const hi = r.rolls[r.rolls.length - 1];
+  const ko = koSummary(r, props.defender);
+  const crit = r.fixed ? null : calculateDamage(props.battle, move, { ...props.ctx, isCrit: true });
+  const extras = [
+    r.hits && `${r.hits.map((h) => h.count).join("/")} hits${r.hits.length > 1 ? ` (${r.hits.map((h) => `${Math.round(h.chance * 100)}%`).join("/")})` : ""}, damage per hit`,
+    crit && crit.rolls.length > 0 && `crit ${crit.rolls[0]}–${crit.rolls[crit.rolls.length - 1]} (${(r.critChance * 100).toFixed(1)}% chance)`,
+    `${r.moveType}${r.fixed ? "" : `, ×${r.effectiveness}`}`,
+    r.note,
+  ].filter(Boolean);
+  const rolls = r.rolls.length > 16 ? `${r.rolls[0]} … ${hi}, ${r.rolls.length} values` : r.rolls.join(", ");
+  return (
+    <section className="main-result">
+      <div className="main-line">
+        {head}: <b>{lo === hi ? lo : `${lo}–${hi}`}</b> ({lo === hi ? pctOf(lo, max) : `${pctOf(lo, max)} – ${pctOf(hi, max)}`}%)
+        {ko?.text ? ` — ${ko.text}` : ""}
+      </div>
+      <div className="muted">{extras.join(" · ")}</div>
+      <div className="rolls">Possible damage amounts: ({rolls})</div>
+    </section>
+  );
+}
+
+// ---------- Field ----------
+
+function FieldPanel(p: {
+  doubles: boolean;
+  setDoubles: (v: boolean) => void;
+  weather: WeatherKind;
+  setWeather: (v: WeatherKind) => void;
+  weatherSource: WeatherSource;
+  setWeatherSource: (v: WeatherSource) => void;
+  terrain: Terrain;
+  setTerrain: (v: Terrain) => void;
+}) {
+  return (
+    <section className="panel field">
+      <h2>Field</h2>
+      <Segmented value={p.doubles ? "d" : "s"} onChange={(v) => p.setDoubles(v === "d")}
+        options={[{ value: "s", label: "Singles" }, { value: "d", label: "Doubles" }]} />
+      <Segmented value={p.weather} onChange={(v) => p.setWeather(v as WeatherKind)}
+        options={[
+          { value: "none", label: "None" }, { value: "sun", label: "Sun" }, { value: "rain", label: "Rain" },
+          { value: "sand", label: "Sand" }, { value: "hail", label: "Hail" }, { value: "strongWinds", label: "Winds" },
+        ]} />
+      {p.weather !== "none" && p.weather !== "strongWinds" && (
+        <Segmented value={p.weatherSource} onChange={(v) => p.setWeatherSource(v as WeatherSource)}
+          options={[
+            { value: "move", label: "From a move" }, { value: "ability", label: "From an ability" },
+            ...(p.weather === "sun" || p.weather === "rain" ? [{ value: "primal", label: "Primal" }] : []),
+          ]} />
+      )}
+      <Segmented value={p.terrain} onChange={(v) => p.setTerrain(v as Terrain)}
+        options={[
+          { value: "none", label: "No terrain" }, { value: "electric", label: "Electric" }, { value: "grassy", label: "Grassy" },
+          { value: "misty", label: "Misty" }, { value: "psychic", label: "Psychic" },
+        ]} />
+    </section>
+  );
+}
+
+// ---------- Trainer loader (opponent panel) ----------
+
+function TrainerLoader({ onLoad }: { onLoad: (trainer: string, party: Setup[], index: number, isDouble: boolean) => void }) {
+  const [trainer, setTrainer] = useState("TRAINER_ROXANNE_1");
+  const [playerLevel, setPlayerLevel] = useState(15);
+  const [difficulty, setDifficulty] = useState("Hard");
+  const t = trainers[trainer];
+  return (
+    <div className="trainer">
+      <select className="wide" value={trainer} onChange={(e) => setTrainer(e.target.value)}>
+        {trainerOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
-    </label>
+      <div className="line">
+        <label className="inline">Your highest level
+          <input type="number" min={1} max={100} value={playerLevel} onChange={(e) => setPlayerLevel(clamp(+e.target.value, 1, 100))} />
+        </label>
+        <label className="inline">Difficulty
+          <select value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>
+            {["Normal", "Hard", "Challenge", "Insanity"].map((v) => <option key={v}>{v}</option>)}
+          </select>
+        </label>
+        {t.double && <span className="tag">double battle</span>}
+      </div>
+      <div className="chips">
+        {t.party.map((mon, i) => (
+          <button key={i} className="chip" onClick={() => {
+            const party = t.party.map((m) => fromTrainerMon(m, playerLevel, difficulty, t.party));
+            onLoad(trainer, party, i, t.double);
+          }}>
+            {speciesLabel(mon.species)} <span className="muted">Lv{trainerMonLevel(mon, playerLevel)}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ---------- One Pokémon ----------
+
+function MonPanel(props: {
+  title: string;
+  state: SideState;
+  doubles: boolean;
+  battler: Battler;
+  onSel: (i: number) => void;
+  onChange: (s: Setup) => void;
+  onSide: (s: Side) => void;
+  header?: ReactNode;
+}) {
+  const sel = props.doubles ? props.state.sel : 0;
+  const s = props.state.slots[sel];
+  const { onChange, battler } = props;
+  const side = props.state.side;
+  const set = <K extends keyof Setup>(k: K, v: Setup[K]) => onChange({ ...s, [k]: v });
+  const sp = species[s.species];
+  const slotAbilities = [...new Set(sp.abilities.filter((a): a is string => !!a))];
+  return (
+    <section className="panel mon">
+      <h2>{props.title}</h2>
+      {props.header}
+      {props.doubles && (
+        <Segmented value={String(sel)} onChange={(v) => props.onSel(Number(v))}
+          options={props.state.slots.map((m, i) => ({ value: String(i), label: `${i ? "B" : "A"}: ${speciesLabel(m.species)}` }))} />
+      )}
+      <select className="wide species" value={s.species}
+        onChange={(e) => onChange({ ...defaultSetup(e.target.value, s.moves), level: s.level })}>
+        {speciesOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+      <div className="line">
+        <span className="types">{sp.types.map((t) => <span key={t} className="type">{t}</span>)}</span>
+        <label className="inline">Level
+          <input type="number" min={1} max={100} value={s.level} onChange={(e) => set("level", clamp(+e.target.value, 1, 100))} />
+        </label>
+      </div>
+
+      <table className="stats">
+        <thead>
+          <tr><th></th><th>Base</th><th>IVs</th><th>EVs</th><th></th><th></th></tr>
+        </thead>
+        <tbody>
+          {STATS.map((k) => (
+            <tr key={k}>
+              <th>{STAT_LABEL[k]}</th>
+              <td className="base">{sp.baseStats[k]}</td>
+              <td><input type="number" min={0} max={31} value={s.ivs[k]}
+                onChange={(e) => set("ivs", { ...s.ivs, [k]: clamp(+e.target.value, 0, 31) })} /></td>
+              <td><input type="number" min={0} max={255} value={s.evs[k]}
+                onChange={(e) => set("evs", { ...s.evs, [k]: clamp(+e.target.value, 0, 255) })} /></td>
+              <td className="stat">{battler.stats[k]}</td>
+              <td>
+                {k !== "hp" && (
+                  <select value={s.stages[k]} onChange={(e) => set("stages", { ...s.stages, [k]: Number(e.target.value) })}>
+                    {STAGES.map((v) => <option key={v} value={v}>{v > 0 ? `+${v}` : v === 0 ? "--" : v}</option>)}
+                  </select>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <div className="form">
+        <label>Nature
+          <select value={s.nature} onChange={(e) => set("nature", e.target.value)}>
+            {natureOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </label>
+        <label>Ability
+          <select value={s.ability} onChange={(e) => set("ability", e.target.value)}>
+            {[...slotAbilities.map((a) => ({ value: a, label: abilities[a].name })), ...abilityOptions.filter((o) => !slotAbilities.includes(o.value))]
+              .map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </label>
+        <label>Item
+          <select value={s.item} onChange={(e) => set("item", e.target.value)}>
+            <option value="">(none)</option>
+            {itemOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </label>
+        <label>Status
+          <select value={s.status} onChange={(e) => set("status", e.target.value as Status)}>
+            {(Object.keys(STATUS_LABEL) as Status[]).map((v) => <option key={v} value={v}>{STATUS_LABEL[v]}</option>)}
+          </select>
+        </label>
+      </div>
+
+      <div className="line hp">
+        <span>HP <b>{battler.hp}</b> / {battler.stats.hp}</span>
+        <label className="inline">
+          <input type="number" min={1} max={100} value={s.hpPercent} onChange={(e) => set("hpPercent", clamp(+e.target.value, 1, 100))} /> %
+        </label>
+      </div>
+
+      <table className="movetable">
+        <tbody>
+          {s.moves.map((m, i) => (
+            <tr key={i}>
+              <td>
+                <select className="wide" value={m} onChange={(e) => set("moves", s.moves.map((x, j) => (j === i ? e.target.value : x)))}>
+                  <option value="">(No Move)</option>
+                  {moveOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              </td>
+              <td className="bp">{m ? moves[m].power || "—" : ""}</td>
+              <td className="mtype">{m ? moves[m].type : ""}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <details className="extras">
+        <summary>Side and other conditions</summary>
+        <div className="toggles">
+          <Toggle label="Reflect" value={!!side.reflect} onChange={(v) => props.onSide({ ...side, reflect: v })} />
+          <Toggle label="Light Screen" value={!!side.lightScreen} onChange={(v) => props.onSide({ ...side, lightScreen: v })} />
+          <Toggle label="Aurora Veil" value={!!side.auroraVeil} onChange={(v) => props.onSide({ ...side, auroraVeil: v })} />
+          <Toggle label="Lucky Chant" value={!!side.luckyChant} onChange={(v) => props.onSide({ ...side, luckyChant: v })} />
+          <Toggle label="Focus Energy" value={s.focusEnergy} onChange={(v) => set("focusEnergy", v)} />
+        </div>
+        <label className="inline">Damage taken (Counter, Metal Burst, Bide)
+          <input type="number" min={0} max={9999} value={s.damageTaken} onChange={(e) => set("damageTaken", clamp(+e.target.value, 0, 9999))} />
+        </label>
+      </details>
+    </section>
+  );
+}
+
+// ---------- Footer: disclaimer and credits ----------
+
+function Footer() {
+  return (
+    <footer className="footer">
+      <p>
+        Unofficial, non-commercial fan tool. Not affiliated with or endorsed by Nintendo, Game Freak, Creatures Inc. or
+        The Pokémon Company. Pokémon and related names are their trademarks. No ROMs or game files are included or
+        provided. <a href="#credits">Credits and licences</a>
+      </p>
+      <details id="credits">
+        <summary>Credits and licences</summary>
+        <ul>
+          <li>
+            <b>Pokémon Inclement Emerald</b> by BuffelSaft:{" "}
+            <a href="https://github.com/BuffelSaft/pokeemerald">source</a>,{" "}
+            <a href="https://www.pokecommunity.com/threads/457039">PokéCommunity thread</a> (with the hack's full credits).
+          </li>
+          <li>
+            Built on <a href="https://github.com/pret/pokeemerald">pret/pokeemerald</a> and{" "}
+            <a href="https://github.com/rh-hideout/pokeemerald-expansion">RHH pokeemerald-expansion</a>.
+          </li>
+          <li>
+            The damage formula and AI here are our own code, reimplementing the hack's rules read from its source (no
+            files or code copied). Game data on this page is extracted from that source.
+          </li>
+          <li>
+            This calculator's code: MIT licence. Built with React and Vite (MIT) and TypeScript (Apache 2.0).
+          </li>
+          <li>No artwork is used.</li>
+        </ul>
+        <p>Authors who want something changed, credited differently or removed: please open an issue on this project.</p>
+      </details>
+    </footer>
   );
 }

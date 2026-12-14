@@ -1,0 +1,75 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { trainers } from "../data/inclement.ts";
+import { calcStats } from "../engine/stats.ts";
+import { predictTurn } from "./main.ts";
+import { Rng } from "./rng.ts";
+import { buildState, type Scenario, type ScenarioMon } from "./scenario.ts";
+import { toS8 } from "./state.ts";
+
+const IV = { hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31 };
+const EV = { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 };
+const mon = (species: string, level: number, ability: string, moves: string[], hpPercent = 100): ScenarioMon => {
+  const hp = calcStats(species, level, IV, EV, "Hardy").hp;
+  return { species, level, nature: "Hardy", ivs: IV, evs: EV, ability, item: null, moves, hp: Math.max(1, Math.floor((hp * hpPercent) / 100)), status: "none" };
+};
+const trainerParty = (id: string, level: number): ScenarioMon[] =>
+  trainers[id].party.map((m) => {
+    const lv = level + (m.levelOffset ?? 0);
+    return { species: m.species, level: lv, nature: m.nature ?? "Hardy", ivs: m.ivs, evs: m.evs, ability: m.ability, item: m.item ?? null, moves: m.moves, hp: calcStats(m.species, lv, m.ivs, m.evs, m.nature ?? "Hardy").hp, status: "none" };
+  });
+const scenario = (player: ScenarioMon, trainer: string, level: number, active = 0): Scenario => ({
+  doubles: false,
+  player: { party: [player], active: [0], side: {} },
+  enemy: { party: trainerParty(trainer, level), active: [active], side: {}, trainer },
+  weather: "none", weatherSource: "move", terrain: "none",
+  knowledge: [{ abilityKnown: false, itemKnown: false, seenMoves: [] }],
+});
+
+test("exact odds: Rng.enumerate covers every outcome once", () => {
+  const r = Rng.enumerate((rng) => (rng.below(100, 30) ? rng.mod(3) : -1));
+  assert.equal(r.exact, true);
+  const sum = r.outcomes.reduce((t, o) => t + o.p, 0);
+  assert.ok(Math.abs(sum - 1) < 1e-12);
+});
+
+test("scores are s8: they wrap past 127", () => {
+  assert.equal(toS8(128), -128);
+  assert.equal(toS8(-129), 127);
+  assert.equal(toS8(100), 100);
+});
+
+test("Roxanne's Aron vs Marshtomp: picks a move, odds sum to 1, exact", () => {
+  const sc = scenario(mon("SPECIES_MARSHTOMP", 16, "ABILITY_TORRENT", ["MOVE_WATER_GUN", "MOVE_MUD_SHOT", "MOVE_TACKLE", "MOVE_GROWL"]), "TRAINER_ROXANNE_1", 16);
+  const r = predictTurn(() => buildState(sc), 1);
+  assert.equal(r.method, "exact");
+  const sum = r.choices.reduce((t, c) => t + c.p, 0);
+  assert.ok(Math.abs(sum - 1) < 1e-9);
+  assert.ok(r.choices.every((c) => c.choice.kind === "move"));
+  // Rock Tomb does the most damage and gets the "KOs or hits hardest" bonuses; Rest scores 90.
+  assert.equal(r.choices[0].choice.kind === "move" && r.choices[0].choice.move, "MOVE_ROCK_TOMB");
+});
+
+test("the same scenario gives the same odds twice (state is rebuilt per run)", () => {
+  const sc = scenario(mon("SPECIES_SWAMPERT", 50, "ABILITY_TORRENT", ["MOVE_EARTHQUAKE", "MOVE_SURF", "MOVE_ICE_BEAM"]), "TRAINER_ROXANNE_1", 15);
+  const a = predictTurn(() => buildState(sc), 1);
+  const b = predictTurn(() => buildState(sc), 1);
+  assert.deepEqual(a.choices, b.choices);
+});
+
+test("trainer items: no Inclement trainer carries any", () => {
+  const withItems = Object.values(trainers).filter((t) => (t.items ?? []).some((i) => i && i !== "ITEM_NONE"));
+  assert.equal(withItems.length, 0);
+});
+
+test("trainer items: a (made-up) Hyper Potion is used at low HP", () => {
+  const sc = scenario(mon("SPECIES_SWAMPERT", 50, "ABILITY_TORRENT", ["MOVE_EARTHQUAKE", "MOVE_SURF"]), "TRAINER_ROXANNE_1", 15);
+  sc.enemy.party[0].hp = 1;
+  const r = predictTurn(() => {
+    const s = buildState(sc);
+    s.history.trainerItems = ["ITEM_HYPER_POTION"];
+    s.history.itemsNo = 1;
+    return s;
+  }, 1);
+  assert.ok(r.choices.some((c) => c.choice.kind === "item" && c.choice.item === "ITEM_HYPER_POTION"), JSON.stringify(r.choices));
+});

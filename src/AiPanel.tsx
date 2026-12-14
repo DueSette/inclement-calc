@@ -1,0 +1,239 @@
+// "What will the AI do?": runs Inclement's AI on the current matchup (singles or doubles) and shows the odds of
+// each choice.
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { moves, trainers } from "./data/inclement.ts";
+import type { AiChoice, TurnPrediction } from "./ai/main.ts";
+import type { Scenario, ScenarioMon } from "./ai/scenario.ts";
+import type { AiRequest, AiResponse } from "./ai/worker.ts";
+import type { Side } from "./engine/battle.ts";
+import { calcStats } from "./engine/stats.ts";
+import type { Setup } from "./App.tsx";
+import { Segmented, Toggle, speciesLabel } from "./ui.tsx";
+
+export interface AiPanelProps {
+  trainer: string;
+  doubles: boolean;
+  /** The trainer's whole party, and the party index in each opponent slot (-1 = not from the party). */
+  enemyParty: Setup[];
+  enemyActive: [number, number];
+  /** The opponent's Pokémon on the field, as edited on the page (they replace their party slots). */
+  enemyOnField: [Setup, Setup];
+  /** Which opponent to predict (0 = A, 1 = B). */
+  aiSlot: number;
+  onAiSlot: (i: number) => void;
+  players: [Setup, Setup];
+  weather: Scenario["weather"];
+  weatherSource: Scenario["weatherSource"];
+  terrain: Scenario["terrain"];
+  playerSide: Side;
+  enemySide: Side;
+}
+
+/** What the AI has seen of one of your Pokémon. */
+interface Knowledge {
+  abilityKnown: boolean;
+  itemKnown: boolean;
+  seen: string[];
+  lastMove: string;
+}
+const noKnowledge = (): Knowledge => ({ abilityKnown: false, itemKnown: false, seen: [], lastMove: "" });
+
+const moveName = (k: string) => moves[k]?.name ?? k;
+const pct = (p: number) => (p >= 0.9995 ? "100%" : p < 0.0005 ? "<0.1%" : `${(p * 100).toFixed(1)}%`);
+
+/** Rows that read the same (a spread move "aimed" at either foe) are one choice for the player. */
+function mergeRows(rows: { text: string; p: number }[]) {
+  const out = new Map<string, number>();
+  for (const r of rows) out.set(r.text, (out.get(r.text) ?? 0) + r.p);
+  return [...out].map(([text, p]) => ({ text, p })).sort((a, b) => b.p - a.p);
+}
+
+function toScenarioMon(m: Setup): ScenarioMon {
+  const hpMax = calcStats(m.species, m.level, m.ivs, m.evs, m.nature).hp;
+  return {
+    species: m.species, level: m.level, nature: m.nature, ivs: m.ivs, evs: m.evs, ability: m.ability,
+    item: m.item || null, moves: m.moves.filter(Boolean), hp: Math.max(1, Math.floor((hpMax * m.hpPercent) / 100)),
+    status: m.status, stages: m.stages,
+  };
+}
+
+export function AiPanel(props: AiPanelProps) {
+  const [know, setKnow] = useState<[Knowledge, Knowledge]>(() => [noKnowledge(), noKnowledge()]);
+  const [firstTurn, setFirstTurn] = useState(true);
+  const [result, setResult] = useState<{ prediction?: TurnPrediction; error?: string; busy: boolean }>({ busy: false });
+
+  const nSlots = props.doubles ? 2 : 1;
+  const aiSlot = props.doubles ? props.aiSlot : 0;
+  const aiBattler = aiSlot === 0 ? 1 : 3;
+  const playerSlots = props.players.slice(0, nSlots);
+  // Only moves the Pokémon still has count as seen.
+  const knowledge = playerSlots.map((p, i) => {
+    const own = p.moves.filter(Boolean);
+    const k = know[i];
+    return { ...k, seen: k.seen.filter((m) => own.includes(m)), lastMove: own.includes(k.lastMove) ? k.lastMove : "" };
+  });
+
+  const { scenario, enemyParty } = useMemo(() => {
+    // The trainer's party, with the Pokémon on the field as edited on the page.
+    const party = props.enemyParty.map(toScenarioMon);
+    const active: number[] = [];
+    for (let slot = 0; slot < nSlots; slot++) {
+      let idx = props.enemyActive[slot];
+      if (idx < 0 || idx >= party.length) {
+        party.push(toScenarioMon(props.enemyOnField[slot]));
+        idx = party.length - 1;
+      } else {
+        party[idx] = toScenarioMon(props.enemyOnField[slot]);
+      }
+      active.push(idx);
+    }
+    const lastMoves = ["MOVE_NONE", "MOVE_NONE", "MOVE_NONE", "MOVE_NONE"];
+    knowledge.forEach((k, i) => k.lastMove && (lastMoves[i * 2] = k.lastMove));
+    const sc: Scenario = {
+      doubles: props.doubles,
+      player: { party: playerSlots.map(toScenarioMon), active: playerSlots.map((_, i) => i), side: props.playerSide },
+      enemy: { party, active, side: props.enemySide, trainer: props.trainer },
+      weather: props.weather, weatherSource: props.weatherSource, terrain: props.terrain,
+      knowledge: knowledge.map((k) => ({ abilityKnown: k.abilityKnown, itemKnown: k.itemKnown, seenMoves: k.seen })),
+      lastMoves,
+      turnsOut: firstTurn ? [0, 0, 0, 0] : [1, 1, 1, 1],
+      battleTurn: firstTurn ? 0 : 1,
+    };
+    return { scenario: sc, enemyParty: party };
+  }, [props, firstTurn, JSON.stringify(knowledge)]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // One worker for the panel; only the latest request's answer is shown.
+  const worker = useRef<Worker | null>(null);
+  const lastId = useRef(0);
+  useEffect(() => {
+    const w = new Worker(new URL("./ai/worker.ts", import.meta.url), { type: "module" });
+    w.onmessage = (e: MessageEvent<AiResponse>) => {
+      if (e.data.id !== lastId.current) return;
+      setResult(e.data.ok ? { prediction: e.data.prediction, busy: false } : { error: e.data.error, busy: false });
+    };
+    worker.current = w;
+    return () => w.terminate();
+  }, []);
+  useEffect(() => {
+    const id = ++lastId.current;
+    setResult((r) => ({ ...r, busy: true }));
+    const t = setTimeout(() => worker.current?.postMessage({ id, scenario, aiBattler } satisfies AiRequest), 150);
+    return () => clearTimeout(t);
+  }, [scenario, aiBattler]);
+
+  const t = trainers[props.trainer];
+  const aiMon = props.enemyOnField[aiSlot];
+  const targetName = (b: number) =>
+    b === aiBattler ? "itself" : b % 2 === 1 ? `its partner ${speciesLabel(props.enemyOnField[b === 1 ? 0 : 1].species)}` : `your ${speciesLabel(props.players[b === 0 ? 0 : 1].species)}`;
+  // Moves that don't pick a target say who they hit instead.
+  const SPREAD: Record<string, string> = {
+    MOVE_TARGET_BOTH: "both of yours",
+    MOVE_TARGET_FOES_AND_ALLY: "everyone else",
+    MOVE_TARGET_ALL_BATTLERS: "everyone",
+    MOVE_TARGET_OPPONENTS_FIELD: "your side",
+    MOVE_TARGET_USER: "itself",
+    MOVE_TARGET_RANDOM: "a random one of yours",
+  };
+  const choiceText = (c: AiChoice) =>
+    c.kind === "move"
+      ? `${moveName(c.move)}${props.doubles ? ` → ${SPREAD[moves[c.move]?.target] ?? targetName(c.target)}` : ""}`
+      : c.kind === "switch"
+        ? `Switch to ${speciesLabel(enemyParty[c.partyIndex]?.species ?? "?")}${c.reason === "all moves bad" ? " (all its moves scored low)" : ""}`
+        : `Use ${c.item.replace("ITEM_", "").replaceAll("_", " ").toLowerCase()}`;
+  const setK = (i: number, k: Partial<Knowledge>) =>
+    setKnow((ks) => ks.map((x, j) => (j === i ? { ...x, ...k } : x)) as [Knowledge, Knowledge]);
+
+  const p = result.prediction;
+  return (
+    <section className="panel ai">
+      <h2>What will {t?.name ?? "the AI"}'s {speciesLabel(aiMon.species)} do?</h2>
+      {props.doubles && (
+        <Segmented value={String(aiSlot)} onChange={(v) => props.onAiSlot(Number(v))}
+          options={props.enemyOnField.map((m, i) => ({ value: String(i), label: `${i ? "B" : "A"}: ${speciesLabel(m.species)}` }))} />
+      )}
+
+      {result.error && <p className="error">AI error: {result.error}</p>}
+      {p ? (
+        <div className={result.busy ? "busy" : ""}>
+          <table className="odds">
+            <tbody>
+              {mergeRows(p.choices.map((c) => ({ text: choiceText(c.choice), p: c.p }))).map((c, i) => (
+                <tr key={i}>
+                  <td className="bar-cell">
+                    <span className="bar" style={{ width: `${Math.max(2, c.p * 100)}%` }} />
+                    <span className="bar-label">{pct(c.p)}</span>
+                  </td>
+                  <td>{c.text}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="muted small">
+            {p.method === "exact"
+              ? `Exact odds (${p.runs} combinations of the AI's random rolls).`
+              : `Estimated from ${p.runs} simulated turns (too many random combinations to count exactly): about ±${Math.ceil(100 / Math.sqrt(p.runs))}%.`}
+          </p>
+          <details>
+            <summary>Move scores</summary>
+            <table className="scores">
+              <thead><tr><th>Move</th><th>AI's damage</th><th>Final score (odds)</th></tr></thead>
+              <tbody>
+                {p.moveScores.filter((m) => m.move !== "MOVE_NONE").map((m, i) => (
+                  <tr key={i}>
+                    <td>{moveName(m.move)}</td>
+                    <td className="num">{m.simulatedDmg || "—"}</td>
+                    <td>{[...m.scores].sort((a, b) => b[1] - a[1]).map(([s, q]) => `${s} (${pct(q)})`).join(", ") || "not scored"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="muted small">
+              Moves start at 100; the highest score wins and ties are broken at random.
+              {props.doubles && " Shown for the target the AI chose last."}
+            </p>
+          </details>
+        </div>
+      ) : (
+        result.busy && <p className="muted">Thinking…</p>
+      )}
+
+      <h3>What the AI knows</h3>
+      <div className="toggles">
+        <Toggle label="Its first turn out" value={firstTurn} onChange={setFirstTurn} />
+      </div>
+      {playerSlots.map((pm, i) => {
+        const own = pm.moves.filter(Boolean);
+        const k = knowledge[i];
+        return (
+          <div key={i} className="know">
+            <div className="know-title">Your {speciesLabel(pm.species)}</div>
+            <div className="toggles">
+              <Toggle label="Ability seen" value={k.abilityKnown} onChange={(v) => setK(i, { abilityKnown: v })} />
+              <Toggle label="Item seen" value={k.itemKnown} onChange={(v) => setK(i, { itemKnown: v })} />
+            </div>
+            {own.length > 0 && (
+              <div className="toggles">
+                <span className="muted small">Moves seen:</span>
+                {own.map((m) => (
+                  <Toggle key={m} label={moveName(m)} value={k.seen.includes(m)}
+                    onChange={(v) => setK(i, { seen: v ? [...k.seen, m] : k.seen.filter((x) => x !== m) })} />
+                ))}
+              </div>
+            )}
+            <label className="inline small">Last move that hit it
+              <select value={k.lastMove} onChange={(e) => setK(i, { lastMove: e.target.value })}>
+                <option value="">none</option>
+                {own.map((m) => <option key={m} value={m}>{moveName(m)}</option>)}
+              </select>
+            </label>
+          </div>
+        );
+      })}
+      <p className="muted small">
+        AI flags: {t?.aiFlags.map((f) => f.replace("AI_FLAG_", "").toLowerCase().replaceAll("_", " ")).join(", ")}.
+        No Inclement trainer carries bag items, so the AI never uses Potions or X items.
+      </p>
+    </section>
+  );
+}
