@@ -458,3 +458,38 @@ textarea.import {
   padding: 0.5rem;
   margin: 0.4rem 0;
 }
+
+.sprite-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 4px;
+  margin: 0.4rem 0;
+}
+.sprite-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2px;
+  min-height: 72px;
+}
+.sprite-tile.active {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.sprite-tile.dead .sprite {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+.sprite {
+  width: 56px;
+  height: 56px;
+  image-rendering: pixelated;
+  object-fit: contain;
+}
+.sprite-name {
+  height: 56px;
+  display: flex;
+  align-items: center;
+  text-align: center;
+  line-height: 1.1;
+}

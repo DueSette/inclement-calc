@@ -7,6 +7,7 @@ import { readSave, SaveError, type InclementSave } from "./saveFile.ts";
 import type { Setup } from "./App.tsx";
 import { exportSet, parseSets, type ImportedMon } from "./sets.ts";
 import { Segmented, speciesLabel } from "./ui.tsx";
+import { spriteUrls } from "./sprites.ts";
 
 export type BoxState = "party" | "box" | "dead";
 
@@ -63,6 +64,20 @@ export function toImported(e: BoxEntry): ImportedMon {
   return { nickname: e.nickname, species: s.species, level: s.level, nature: s.nature, ability: s.ability, item: s.item, ivs: s.ivs, evs: s.evs, moves: s.moves };
 }
 
+const TABS: { value: BoxState; label: string }[] = [
+  { value: "party", label: "Team" },
+  { value: "box", label: "Box" },
+  { value: "dead", label: "Graveyard" },
+];
+
+/** The species' sprite, falling back to the base form's and then to its name. */
+function Sprite({ species: key }: { species: string }) {
+  const urls = spriteUrls(key);
+  const [i, setI] = useState(0);
+  if (i >= urls.length) return <span className="sprite-name small">{speciesLabel(key)}</span>;
+  return <img className="sprite" src={urls[i]} alt={speciesLabel(key)} loading="lazy" onError={() => setI(i + 1)} />;
+}
+
 const STATES = [
   { value: "party", label: "Party" },
   { value: "box", label: "Box" },
@@ -110,6 +125,7 @@ export function BoxPanel(props: {
     setSave(null);
   };
   const [text, setText] = useState("");
+  const [tab, setTab] = useState<BoxState>("party");
   const [messages, setMessages] = useState<string[]>([]);
   const { entries, onEntries } = props;
   const party = entries.filter((e) => e.state === "party");
@@ -143,33 +159,43 @@ export function BoxPanel(props: {
     setMessages([`${which.length} Pokémon in the text box: copy it from there.`]);
   };
 
-  const section = (title: string, list: BoxEntry[]) =>
-    list.length > 0 && (
-      <div className="box-section">
-        <div className="muted small">{title}</div>
-        {list.map((e) => (
-          <div key={e.id} className={`box-row ${e.state}${e.id === props.activeId ? " active" : ""}`}>
-            <button className="chip box-name" onClick={() => props.onLoad(e)} title="Put it on the field">
-              {e.nickname ? `${e.nickname} (${speciesLabel(e.setup.species)})` : speciesLabel(e.setup.species)}{" "}
-              <span className="muted">Lv{e.setup.level}</span>
-            </button>
-            <Segmented value={e.state} onChange={(v) => setState(e.id, v as BoxState)} options={STATES} />
-            <button className="icon" onClick={() => remove(e)} title="Remove">×</button>
-          </div>
-        ))}
-      </div>
-    );
+  const lists: Record<BoxState, BoxEntry[]> = {
+    party,
+    box: entries.filter((e) => e.state === "box"),
+    dead: entries.filter((e) => e.state === "dead"),
+  };
+  const active = entries.find((e) => e.id === props.activeId);
+  const name = (e: BoxEntry) => (e.nickname ? `${e.nickname} (${speciesLabel(e.setup.species)})` : speciesLabel(e.setup.species));
 
   return (
     <div className="trainer box">
       <div className="line">
         <b>Saved Pokémon</b>
-        <span className="muted small">party {party.length}/{PARTY_SIZE}, saved in this browser</span>
+        <span className="muted small">saved in this browser</span>
       </div>
-      {entries.length === 0 && <div className="muted small">Nothing saved yet: import a Showdown export below, or save the Pokémon you set up.</div>}
-      {section("Party", party)}
-      {section("Box", entries.filter((e) => e.state === "box"))}
-      {section("Dead", entries.filter((e) => e.state === "dead"))}
+      <Segmented value={tab} onChange={(v) => setTab(v as BoxState)}
+        options={TABS.map((t) => ({ value: t.value, label: `${t.label} ${lists[t.value].length}${t.value === "party" ? `/${PARTY_SIZE}` : ""}` }))} />
+      <div className="sprite-grid">
+        {lists[tab].map((e) => (
+          <button key={e.id} className={`sprite-tile ${e.state}${e.id === props.activeId ? " active" : ""}`}
+            onClick={() => props.onLoad(e)} title={`${name(e)}, Lv${e.setup.level}: put it on the field`}>
+            <Sprite key={e.setup.species} species={e.setup.species} />
+            <span className="small">Lv{e.setup.level}</span>
+          </button>
+        ))}
+        {lists[tab].length === 0 && (
+          <div className="muted small">
+            {entries.length === 0 ? "Nothing saved yet: read your save file, import a Showdown export, or save the Pokémon you set up." : "None here."}
+          </div>
+        )}
+      </div>
+      {active && (
+        <div className="box-row">
+          <span className="box-name">{name(active)}</span>
+          <Segmented value={active.state} onChange={(v) => setState(active.id, v as BoxState)} options={STATES} />
+          <button className="icon" onClick={() => remove(active)} title="Remove">×</button>
+        </div>
+      )}
       <div className="line">
         <button onClick={() => fileInput.current?.click()}>Read save file…</button>
         <button onClick={props.onSaveCurrent}>Save the one on the field</button>

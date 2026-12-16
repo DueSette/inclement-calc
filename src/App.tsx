@@ -378,7 +378,7 @@ export default function App() {
           onSel={(i) => setPlayer((st) => ({ ...st, sel: i }))}
           onChange={(s) => updateSlot("player", pSel, s)}
           onSide={(side) => setPlayer((st) => ({ ...st, side }))} field={field} others={[pAlly, eBattler, eAlly]}
-          header={<BoxPanel entries={box} onEntries={setBox} activeId={pMon.boxId} onLoad={loadFromBox}
+          footer={<BoxPanel entries={box} onEntries={setBox} activeId={pMon.boxId} onLoad={loadFromBox}
             onSaveCurrent={saveCurrent} makeSetup={fromImported}
             onSaveFile={(h, d, top) => { setHandoff(h); setDifficulty(d); if (top) setPlayerLevel(top); }} />} />
 
@@ -646,6 +646,8 @@ function MonPanel(props: {
   /** The other battlers on the field (Cloud Nine / Air Lock). */
   others: (Battler | undefined)[];
   header?: ReactNode;
+  /** Shown under the Pokémon's details (your saved Pokémon). */
+  footer?: ReactNode;
 }) {
   const sel = props.doubles ? props.state.sel : 0;
   const s = props.state.slots[sel];
@@ -797,6 +799,7 @@ function MonPanel(props: {
           <input type="number" min={0} max={9999} value={s.damageTaken} onChange={(e) => set("damageTaken", clamp(+e.target.value, 0, 9999))} />
         </label>
       </details>
+      {props.footer}
     </section>
   );
 }
