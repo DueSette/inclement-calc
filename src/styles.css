@@ -493,3 +493,31 @@ textarea.import {
   text-align: center;
   line-height: 1.1;
 }
+
+.field-sprites {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+}
+.field-sprite {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 96px;
+  padding: 2px 8px;
+}
+.field-sprite:disabled {
+  opacity: 1;
+  cursor: default;
+  background: none;
+  border-color: transparent;
+}
+.field-sprite .sprite {
+  width: 80px;
+  height: 80px;
+}
+.field-sprite.on {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}

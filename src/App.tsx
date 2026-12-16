@@ -16,7 +16,7 @@ import { entryHazardDamage } from "./engine/hazards.ts";
 import { endOfTurn } from "./engine/residual.ts";
 import { calcStats } from "./engine/stats.ts";
 import { AiPanel } from "./AiPanel.tsx";
-import { BoxPanel, PARTY_SIZE, loadBox, newId, saveBox, type BoxEntry } from "./BoxPanel.tsx";
+import { BoxPanel, Sprite, PARTY_SIZE, loadBox, newId, saveBox, type BoxEntry } from "./BoxPanel.tsx";
 import type { ImportedMon } from "./sets.ts";
 import { decodeHandoff, handoffFromHash, type DecodedHandoff } from "./handoff.ts";
 import { Segmented, Toggle, clamp, speciesLabel } from "./ui.tsx";
@@ -663,11 +663,17 @@ function MonPanel(props: {
   return (
     <section className="panel mon">
       <h2>{props.title}</h2>
+      {/* The Pokémon on the field; in doubles, click one to edit it. */}
+      <div className="field-sprites">
+        {props.state.slots.slice(0, props.doubles ? 2 : 1).map((m, i) => (
+          <button key={i} className={`field-sprite${props.doubles && i === sel ? " on" : ""}`} disabled={!props.doubles}
+            onClick={() => props.onSel(i)} title={speciesLabel(m.species)}>
+            <Sprite key={m.species} species={m.species} />
+            <span className="small">{props.doubles ? `${i ? "B" : "A"}: ` : ""}{speciesLabel(m.species)}</span>
+          </button>
+        ))}
+      </div>
       {props.header}
-      {props.doubles && (
-        <Segmented value={String(sel)} onChange={(v) => props.onSel(Number(v))}
-          options={props.state.slots.map((m, i) => ({ value: String(i), label: `${i ? "B" : "A"}: ${speciesLabel(m.species)}` }))} />
-      )}
       <select className="wide species" value={s.species}
         onChange={(e) => onChange({ ...defaultSetup(e.target.value, s.moves), level: s.level })}>
         {speciesOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}

@@ -71,7 +71,7 @@ const TABS: { value: BoxState; label: string }[] = [
 ];
 
 /** The species' sprite, falling back to the base form's and then to its name. */
-function Sprite({ species: key }: { species: string }) {
+export function Sprite({ species: key }: { species: string }) {
   const urls = spriteUrls(key);
   const [i, setI] = useState(0);
   if (i >= urls.length) return <span className="sprite-name small">{speciesLabel(key)}</span>;
