@@ -328,3 +328,36 @@ export function predictTurn(build: () => BattleState, aiBattler: number, budget:
     runs: runs.length,
   };
 }
+
+/**
+ * Who the AI sends in when the Pokémon in this slot faints (OpponentHandleChoosePokemon): GetMostSuitableMonToSwitchInto,
+ * and when that finds nothing, the first usable Pokémon in party order. Returns each party index with its odds; an
+ * empty list means the trainer has no one left.
+ */
+export function predictReplacement(build: () => BattleState, aiBattler: number, budget: Budget = {}): { partyIndex: number; p: number }[] {
+  const { outcomes } = Rng.enumerate((rng) => {
+    const s = build();
+    s.rng = rng;
+    setState(s);
+    const a = aiBattler;
+    const party = G.enemyParty;
+    const slotIdx = G.battlerPartyIndexes[a];
+    G.battleMons[a].hp = 0;
+    if (party[slotIdx]) party[slotIdx].hp = 0;
+    G.battleStruct.monToSwitchIntoId[a] = PARTY_SIZE_N;
+    G.battleStruct.AI_monToSwitchIntoId[a] = PARTY_SIZE_N;
+    G.activeBattler = a;
+    let id = GetMostSuitableMonToSwitchInto();
+    if (id === PARTY_SIZE_N) {
+      const partner = G.battlerPartyIndexes[a ^ 2];
+      const doubles = s.battleTypeFlags & C.BATTLE_TYPE_DOUBLE;
+      id = party.findIndex((m, i) => m.species !== "SPECIES_NONE" && m.hp > 0 && i !== slotIdx && !(doubles && i === partner));
+      if (id < 0) id = PARTY_SIZE_N;
+    }
+    return id;
+  }, budget);
+  const totals = new Map<number, number>();
+  for (const { result, p } of outcomes) if (result !== PARTY_SIZE_N) totals.set(result, (totals.get(result) ?? 0) + p);
+  return [...totals].map(([partyIndex, p]) => ({ partyIndex, p })).sort((x, y) => y.p - x.p);
+}
+const PARTY_SIZE_N = 6;

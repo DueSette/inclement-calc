@@ -76,3 +76,16 @@ test("trainer items: a (made-up) Hyper Potion is used at low HP", () => {
   }, 1);
   assert.ok(r.choices.some((c) => c.choice.kind === "item" && c.choice.item === "ITEM_HYPER_POTION"), JSON.stringify(r.choices));
 });
+
+test("after a faint: the AI names a replacement from the rest of the party", async () => {
+  const { predictReplacement } = await import("./main.ts");
+  const sc = scenario(mon("SPECIES_SWAMPERT", 50, "ABILITY_TORRENT", ["MOVE_EARTHQUAKE", "MOVE_SURF"]), "TRAINER_WATTSON_4", 50, 2);
+  const r = predictReplacement(() => buildState(sc), 1, NO_TIME_LIMIT);
+  assert.ok(r.length >= 1);
+  assert.ok(r.every((x) => x.partyIndex !== 2 && x.partyIndex < trainers.TRAINER_WATTSON_4.party.length));
+  assert.ok(Math.abs(r.reduce((t, x) => t + x.p, 0) - 1) < 1e-9);
+  // Last one standing: nobody comes in.
+  const last = scenario(mon("SPECIES_SWAMPERT", 50, "ABILITY_TORRENT", ["MOVE_SURF"]), "TRAINER_WATTSON_4", 50, 0);
+  last.enemy.party.forEach((m, i) => i !== 0 && (m.hp = 0));
+  assert.deepEqual(predictReplacement(() => buildState(last), 1, NO_TIME_LIMIT), []);
+});

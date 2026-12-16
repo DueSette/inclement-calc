@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { moves, trainers } from "./data/inclement.ts";
 import type { AiChoice, TurnPrediction } from "./ai/main.ts";
 import type { Scenario, ScenarioMon } from "./ai/scenario.ts";
-import type { AiRequest, AiResponse } from "./ai/worker.ts";
+import type { AiRequest, AiResponse, Replacement } from "./ai/worker.ts";
+import { Sprite } from "./BoxPanel.tsx";
 import type { Side } from "./engine/battle.ts";
 import { calcStats } from "./engine/stats.ts";
 import type { Setup } from "./App.tsx";
@@ -65,7 +66,7 @@ function toScenarioMon(m: Setup): ScenarioMon {
 export function AiPanel(props: AiPanelProps) {
   const [know, setKnow] = useState<[Knowledge, Knowledge]>(() => [noKnowledge(), noKnowledge()]);
   const [firstTurn, setFirstTurn] = useState(true);
-  const [result, setResult] = useState<{ prediction?: TurnPrediction; error?: string; busy: boolean }>({ busy: false });
+  const [result, setResult] = useState<{ prediction?: TurnPrediction; replacement?: Replacement; error?: string; busy: boolean }>({ busy: false });
 
   const nSlots = props.doubles ? 2 : 1;
   const aiSlot = props.doubles ? props.aiSlot : 0;
@@ -115,7 +116,7 @@ export function AiPanel(props: AiPanelProps) {
     const w = new Worker(new URL("./ai/worker.ts", import.meta.url), { type: "module" });
     w.onmessage = (e: MessageEvent<AiResponse>) => {
       if (e.data.id !== lastId.current) return;
-      setResult(e.data.ok ? { prediction: e.data.prediction, busy: false } : { error: e.data.error, busy: false });
+      setResult(e.data.ok ? { prediction: e.data.prediction, replacement: e.data.replacement, busy: false } : { error: e.data.error, busy: false });
     };
     worker.current = w;
     return () => w.terminate();
@@ -179,6 +180,28 @@ export function AiPanel(props: AiPanelProps) {
               ? p.runs === 1 ? "Exact: the AI has no random choice here." : `Exact odds (${p.runs} combinations of the AI's random rolls).`
               : `Estimated from ${p.runs} simulated turns (too many random combinations to count exactly): about ±${Math.ceil(100 / Math.sqrt(p.runs))}%.`}
           </p>
+          {result.replacement && (
+            <div className="next-in">
+              <b>If {speciesLabel(aiMon.species)} faints, next in:</b>
+              {result.replacement.length === 0 ? (
+                <span className="muted"> nobody: it's the last one.</span>
+              ) : (
+                <div className="next-list">
+                  {result.replacement.map((r) => {
+                    const m = enemyParty[r.partyIndex];
+                    return m && (
+                      <span key={r.partyIndex} className="next-mon" title={`Lv${m.level}`}>
+                        <Sprite key={m.species} species={m.species} />
+                        <span>{speciesLabel(m.species)}</span>
+                        {result.replacement!.length > 1 && <span className="muted small">{pct(r.p)}</span>}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+              <div className="muted small">Inclement's choice after a faint, against the Pokémon you have on the field now.</div>
+            </div>
+          )}
           <details>
             <summary>Move scores</summary>
             <table className="scores">
