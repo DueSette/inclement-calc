@@ -69,7 +69,9 @@ The source builds two variants behind `REBALANCED_VERSION`, which is on in the r
 
 Rules taken from the source:
 - Every trainer team is "held item + custom moves": each level is an offset from the highest level in your party, clamped to 1–100.
-- IVs and nature come from a preset spread. Its EVs apply only on Hard difficulty and above (Normal / Hard / Challenge / Insanity).
+- IVs, nature and EVs come from a preset spread. The "Trainer EVs" switch applies the EVs to every trainer Pokémon;
+  picking a difficulty sets it the way the game does (off on Normal, on for Hard and Challenge), and you can flip it.
+  Changing it, the difficulty or your level updates the trainer Pokémon already loaded. Settings are remembered.
 - Ability slot 0, 1 or 2 (hidden); an empty slot falls back to slot 0.
 
 ## AI

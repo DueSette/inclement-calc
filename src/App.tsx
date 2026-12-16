@@ -111,7 +111,7 @@ function defaultSetup(sp: string, moveList: string[] = []): Setup {
   };
 }
 
-function fromTrainerMon(mon: TrainerMon, playerLevel: number, difficulty: string, party: TrainerMon[]): Setup {
+function fromTrainerMon(mon: TrainerMon, playerLevel: number, evsOn: boolean, party: TrainerMon[]): Setup {
   return {
     ...defaultSetup(mon.species, mon.moves),
     level: trainerMonLevel(mon, playerLevel),
@@ -119,8 +119,8 @@ function fromTrainerMon(mon: TrainerMon, playerLevel: number, difficulty: string
     ability: mon.ability,
     item: mon.item ?? "",
     ivs: { ...mon.ivs },
-    // EVs from the trainer's spread apply on Hard difficulty and above.
-    evs: difficulty === "Normal" ? { ...EV0 } : { ...mon.evs },
+    // The spread's EVs, unless trainer EVs are off (the game leaves them out on Normal difficulty).
+    evs: evsOn ? { ...mon.evs } : { ...EV0 },
     party: party.map((p) => p.species),
   };
 }
@@ -153,6 +153,8 @@ interface SideState {
 }
 
 /** Set when the opponent came from a trainer: the AI needs the whole party. */
+const SETTINGS_KEY = "inclement-calc.settings.";
+
 interface EnemyTrainer {
   trainer: string;
   party: Setup[];
@@ -185,7 +187,18 @@ export default function App() {
   }));
   const [enemyTrainer, setEnemyTrainer] = useState<EnemyTrainer | null>(null);
   const [box, setBox] = useState<BoxEntry[]>(loadBox);
-  const [difficulty, setDifficulty] = useState("Hard");
+  // Settings, remembered in this browser.
+  const [difficulty, setDifficultyOnly] = useState(() => localStorage.getItem(SETTINGS_KEY + "difficulty") ?? "Hard");
+  const [trainerEvs, setTrainerEvs] = useState(() => localStorage.getItem(SETTINGS_KEY + "trainerEvs") !== "off");
+  useEffect(() => {
+    localStorage.setItem(SETTINGS_KEY + "difficulty", difficulty);
+    localStorage.setItem(SETTINGS_KEY + "trainerEvs", trainerEvs ? "on" : "off");
+  }, [difficulty, trainerEvs]);
+  /** Inclement gives trainer Pokémon their EVs on Hard and Challenge, not on Normal: picking one sets the EV switch. */
+  const setDifficulty = (d: string) => {
+    setDifficultyOnly(d);
+    setTrainerEvs(d !== "Normal");
+  };
   const [playerLevel, setPlayerLevel] = useState(15);
   useEffect(() => saveBox(box), [box]);
   const [trainerKey, setTrainerKey] = useState("TRAINER_ROXANNE_1");
@@ -200,9 +213,9 @@ export default function App() {
   };
 
   /** Loads a trainer's team on the opponent side: its lead (and partner, in a double battle) on the field. */
-  const openFight = (key: string, level: number, diff: string) => {
+  const openFight = (key: string, level: number, evsOn: boolean) => {
     const t = trainers[key];
-    const party = t.party.map((m) => fromTrainerMon(m, level, diff, t.party));
+    const party = t.party.map((m) => fromTrainerMon(m, level, evsOn, t.party));
     setTrainerKey(key);
     if (t.double && party.length >= 2) {
       setDoubles(true);
@@ -250,11 +263,11 @@ export default function App() {
 
   /** A hand-off arrived: open the fight, then update silently, or ask when there are new Pokémon. */
   const receiveHandoff = (h: DecodedHandoff) => {
-    const diff = h.difficulty ?? difficulty;
+    const evsOn = h.difficulty ? h.difficulty !== "Normal" : trainerEvs;
     const level = h.playerLevel ?? playerLevel;
     if (h.difficulty) setDifficulty(h.difficulty);
     if (h.playerLevel) setPlayerLevel(h.playerLevel);
-    if (h.trainer) openFight(h.trainer, level, diff);
+    if (h.trainer) openFight(h.trainer, level, evsOn);
     if (h.trainerMissing) h.errors.unshift(`Couldn't find the trainer "${h.trainerMissing}" in Inclement's data: pick it in the opponent's panel.`);
     const saved = boxRef.current;
     const allKnown = h.mons.length > 0 && h.mons.every((m) => m.pid !== undefined && saved.some((e) => e.pid === m.pid));
@@ -314,6 +327,27 @@ export default function App() {
     }
     set((st) => ({ ...st, slots: (slot === 0 ? [s, st.slots[1]] : [st.slots[0], s]) as [Setup, Setup] }));
   };
+
+  // Difficulty (EVs) and your level (trainer levels follow it) change the loaded trainer's Pokémon: rebuild them,
+  // keeping the HP, status and boosts of those on the field.
+  const trainerKeyRef = useRef(enemyTrainer?.trainer);
+  trainerKeyRef.current = enemyTrainer?.trainer;
+  useEffect(() => {
+    const key = trainerKeyRef.current;
+    if (!key) return;
+    const t = trainers[key];
+    const party = t.party.map((m) => fromTrainerMon(m, playerLevel, trainerEvs, t.party));
+    setEnemyTrainer((et) => (et && et.trainer === key ? { ...et, party } : et));
+    setEnemy((st) => {
+      const et = enemyTrainer;
+      if (!et || et.trainer !== key) return st;
+      const slots = st.slots.map((s, i) => {
+        const fresh = party[et.active[i]];
+        return fresh && fresh.species === s.species ? { ...fresh, hpPercent: s.hpPercent, status: s.status, stages: s.stages } : s;
+      }) as [Setup, Setup];
+      return { ...st, slots };
+    });
+  }, [trainerEvs, playerLevel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadFromBox = (e: BoxEntry) => updateSlot("player", pSel, { ...e.setup, boxId: e.id });
   const saveCurrent = () => {
@@ -406,6 +440,7 @@ export default function App() {
           onChange={(s) => updateSlot("enemy", eSel, s)}
           onSide={(side) => setEnemy((st) => ({ ...st, side }))} field={field} others={[eAlly, pBattler, pAlly]}
           header={<TrainerLoader onLoad={loadTrainerMon} difficulty={difficulty} setDifficulty={setDifficulty}
+            trainerEvs={trainerEvs} setTrainerEvs={setTrainerEvs}
             playerLevel={playerLevel} setPlayerLevel={setPlayerLevel} trainer={trainerKey} setTrainer={setTrainerKey} />} />
       </div>
       <Footer />
@@ -592,10 +627,12 @@ function FieldPanel(p: {
 
 // ---------- Trainer loader (opponent panel) ----------
 
-function TrainerLoader({ onLoad, difficulty, setDifficulty, playerLevel, setPlayerLevel, trainer, setTrainer }: {
+function TrainerLoader({ onLoad, difficulty, setDifficulty, trainerEvs, setTrainerEvs, playerLevel, setPlayerLevel, trainer, setTrainer }: {
   onLoad: (trainer: string, party: Setup[], index: number, isDouble: boolean) => void;
   difficulty: string;
   setDifficulty: (d: string) => void;
+  trainerEvs: boolean;
+  setTrainerEvs: (v: boolean) => void;
   playerLevel: number;
   setPlayerLevel: (n: number) => void;
   trainer: string;
@@ -616,12 +653,15 @@ function TrainerLoader({ onLoad, difficulty, setDifficulty, playerLevel, setPlay
             {["Normal", "Hard", "Challenge", "Insanity"].map((v) => <option key={v}>{v}</option>)}
           </select>
         </label>
+        <span title="Trainer Pokémon's EVs from their preset spreads. Inclement leaves them out on Normal difficulty.">
+          <Toggle label={trainerEvs ? "Trainer EVs on" : "Trainer EVs off"} value={trainerEvs} onChange={setTrainerEvs} />
+        </span>
         {t.double && <span className="tag">double battle</span>}
       </div>
       <div className="chips">
         {t.party.map((mon, i) => (
           <button key={i} className="chip" onClick={() => {
-            const party = t.party.map((m) => fromTrainerMon(m, playerLevel, difficulty, t.party));
+            const party = t.party.map((m) => fromTrainerMon(m, playerLevel, trainerEvs, t.party));
             onLoad(trainer, party, i, t.double);
           }}>
             {speciesLabel(mon.species)} <span className="muted">Lv{trainerMonLevel(mon, playerLevel)}</span>
