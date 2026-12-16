@@ -8,7 +8,7 @@
 // - the nature is stored in the Misc block (bits 10-14 of the u16 at +0x02), not taken from personality % 25;
 // - the ability slot is bits 5-6 of the u32 at Misc +0x08;
 // - also read: held item, EVs, IVs, and for the party current HP and status;
-// - the difficulty is in SaveBlock2 (bits 11-14 of the u16 at 0x14: Normal, Hard, Challenge, Insanity).
+// - the difficulty is in SaveBlock2 (bits 12-15 of the u16 at 0x14: Normal, Hard, Challenge, Insanity).
 
 import { species } from "./data/inclement.ts";
 import type { HandoffMon } from "./handoff.ts";
@@ -239,7 +239,7 @@ export function readSave(bytes: Uint8Array): InclementSave {
   return {
     trainer: decodeText(bytes, trainer + S.playerName, 8),
     trainerId: u32(bytes, trainer + S.trainerId) & 0xffff,
-    difficulty: DIFFICULTIES[(u16(bytes, trainer + S.options) >>> 11) & 0xf] ?? "Normal",
+    difficulty: DIFFICULTIES[(u16(bytes, trainer + S.options) >>> 12) & 0xf] ?? "Normal",
     party,
     boxes,
     unknown,

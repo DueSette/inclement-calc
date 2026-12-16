@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   abilities,
   items,
@@ -461,6 +461,14 @@ function rangeText(r: DamageResult | null, defender: Battler): string {
   return lo === hi ? `${pctOf(lo, max)}%` : `${pctOf(lo, max)} – ${pctOf(hi, max)}%`;
 }
 
+/** A type name in its colour. */
+function TypeTag({ type }: { type: string }) {
+  return <span className={`type t-${type.toLowerCase()}`}>{type}</span>;
+}
+
+/** The HP percent that gives exactly this HP (HP is floor(max × percent / 100)). */
+const hpToPercent = (hp: number, max: number) => (hp >= max ? 100 : ((hp + 0.5) * 100) / max);
+
 function MoveButtons(props: {
   setup: Setup;
   results: (DamageResult | null)[];
@@ -474,7 +482,8 @@ function MoveButtons(props: {
       <div className="moves-title">{speciesLabel(props.setup.species)}</div>
       {props.setup.moves.map((m, i) => (
         <div key={i} className="move-row">
-          <button className={`seg move-btn ${props.selected === i ? "on" : ""}`} disabled={!m} onClick={() => props.onPick(i)}>
+          <button className={`seg move-btn ${props.selected === i ? "on" : ""}`} disabled={!m} onClick={() => props.onPick(i)}
+            style={m ? ({ "--type": `var(--t-${moves[m].type.toLowerCase()})` } as CSSProperties) : undefined}>
             {m ? moves[m].name : "(No Move)"}
           </button>
           <span className="move-dmg">{m ? rangeText(props.results[i], props.defender) : "—"}</span>
@@ -660,11 +669,13 @@ function TrainerLoader({ onLoad, difficulty, setDifficulty, trainerEvs, setTrain
       </div>
       <div className="chips">
         {t.party.map((mon, i) => (
-          <button key={i} className="chip" onClick={() => {
+          <button key={i} className="chip party-chip" onClick={() => {
             const party = t.party.map((m) => fromTrainerMon(m, playerLevel, trainerEvs, t.party));
             onLoad(trainer, party, i, t.double);
           }}>
-            {speciesLabel(mon.species)} <span className="muted">Lv{trainerMonLevel(mon, playerLevel)}</span>
+            <Sprite key={mon.species} species={mon.species} />
+            <span>{speciesLabel(mon.species)}</span>
+            <span className="muted small">Lv{trainerMonLevel(mon, playerLevel)}</span>
           </button>
         ))}
       </div>
@@ -701,7 +712,7 @@ function MonPanel(props: {
   const sp = species[s.species];
   const slotAbilities = [...new Set(sp.abilities.filter((a): a is string => !!a))];
   return (
-    <section className="panel mon">
+    <section className={`panel mon ${props.title === "Opponent" ? "foe" : "mine"}`}>
       <h2>{props.title}</h2>
       {/* The Pokémon on the field; in doubles, click one to edit it. */}
       <div className="field-sprites">
@@ -719,7 +730,7 @@ function MonPanel(props: {
         {speciesOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
       <div className="line">
-        <span className="types">{sp.types.map((t) => <span key={t} className="type">{t}</span>)}</span>
+        <span className="types">{sp.types.map((t) => <TypeTag key={t} type={t} />)}</span>
         <label className="inline">Level
           <input type="number" min={1} max={100} value={s.level} onChange={(e) => set("level", clamp(+e.target.value, 1, 100))} />
         </label>
@@ -777,10 +788,17 @@ function MonPanel(props: {
       </div>
 
       <div className="line hp">
-        <span>HP <b>{battler.hp}</b> / {battler.stats.hp}</span>
-        <label className="inline">
-          <input type="number" min={1} max={100} value={s.hpPercent} onChange={(e) => set("hpPercent", clamp(+e.target.value, 1, 100))} /> %
+        <label className="inline">HP
+          <input type="number" className="hp-flat" min={1} max={battler.stats.hp} value={battler.hp}
+            onChange={(e) => set("hpPercent", hpToPercent(clamp(+e.target.value, 1, battler.stats.hp), battler.stats.hp))} />
+          / {battler.stats.hp}
         </label>
+        <label className="inline">
+          <input type="number" min={1} max={100} step="any" value={Math.round(s.hpPercent * 10) / 10}
+            onChange={(e) => set("hpPercent", clamp(+e.target.value, 0.1, 100))} /> %
+        </label>
+        <span className="hpbar"><span style={{ width: `${(battler.hp / battler.stats.hp) * 100}%` }}
+          className={battler.hp * 2 > battler.stats.hp ? "" : battler.hp * 5 > battler.stats.hp ? "mid" : "low"} /></span>
       </div>
 
       <table className="movetable">
@@ -794,7 +812,7 @@ function MonPanel(props: {
                 </select>
               </td>
               <td className="bp">{m ? moves[m].power || "—" : ""}</td>
-              <td className="mtype">{m ? moves[m].type : ""}</td>
+              <td className="mtype">{m ? <TypeTag type={moves[m].type} /> : ""}</td>
             </tr>
           ))}
         </tbody>

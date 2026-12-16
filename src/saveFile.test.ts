@@ -59,7 +59,7 @@ function buildSave(party: Mon[], boxes: Record<number, Mon[]>, difficulty = 1): 
   trainer.fill(0xff, 0, 8);
   trainer.set(encodeText("ANDRI"), 0);
   put32(trainer, 0x0a, 0x0001_3039);
-  put16(trainer, 0x14, difficulty << 11);
+  put16(trainer, 0x14, (difficulty << 12) | (1 << 11) | 0x2a3); // difficulty in bits 12-15, other options below it
   const player = new Uint8Array(4 * DATA);
   player[0x234] = party.length;
   party.forEach((m, i) => player.set(encodeMon(m, 100), 0x238 + i * 100));

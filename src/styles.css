@@ -1,13 +1,20 @@
 :root {
-  --bg: #1b1b1d;
-  --panel: #2a2a2d;
-  --panel-2: #222225;
-  --border: #45454b;
-  --text: #e8e8ea;
-  --muted: #a0a0a8;
-  --accent: #8b7cf6;
-  --accent-bg: #3d3566;
-  --input: #1e1e21;
+  --bg: #15161c;
+  --panel: #23242e;
+  --panel-2: #1b1c25;
+  --border: #3a3c4c;
+  --text: #ecebf2;
+  --muted: #9d9db0;
+  --accent: #9b8cff;
+  --accent-bg: #3e3672;
+  --input: #181922;
+  --mine: #4ea3ff;
+  --foe: #ff6b6b;
+  --good: #4fd18b;
+  --t-normal: #a8a77a; --t-fire: #ee8130; --t-water: #6390f0; --t-electric: #f7d02c; --t-grass: #7ac74c;
+  --t-ice: #96d9d6; --t-fighting: #c22e28; --t-poison: #a33ea1; --t-ground: #e2bf65; --t-flying: #a98ff3;
+  --t-psychic: #f95587; --t-bug: #a6b91a; --t-rock: #b6a136; --t-ghost: #735797; --t-dragon: #6f35fc;
+  --t-dark: #705746; --t-steel: #b7b7ce; --t-fairy: #d685ad; --t-mystery: #68a090;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 14px;
   color-scheme: dark;
@@ -521,3 +528,115 @@ textarea.import {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
+
+
+/* ---------- Colour ---------- */
+body {
+  background: radial-gradient(1200px 500px at 10% -10%, #2a2050 0%, transparent 60%),
+    radial-gradient(1000px 500px at 100% 0%, #1d3050 0%, transparent 55%), var(--bg);
+  background-attachment: fixed;
+}
+.topbar h1 {
+  background: linear-gradient(90deg, var(--accent), var(--mine));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-weight: 700;
+}
+.topbar {
+  border-bottom-color: var(--accent-bg);
+}
+.panel {
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
+  border-top: 3px solid var(--accent);
+}
+.panel.mon.mine {
+  border-top-color: var(--mine);
+  background: linear-gradient(180deg, rgba(78, 163, 255, 0.08), transparent 220px), var(--panel);
+}
+.panel.mon.foe {
+  border-top-color: var(--foe);
+  background: linear-gradient(180deg, rgba(255, 107, 107, 0.08), transparent 220px), var(--panel);
+}
+.panel.mon.mine h2 { color: var(--mine); }
+.panel.mon.foe h2 { color: var(--foe); }
+.panel.ai h2, .panel.field h2 { color: var(--accent); }
+.panel h2 {
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 0.85rem;
+}
+.main-result {
+  border-left: 4px solid var(--accent);
+  background: linear-gradient(90deg, rgba(155, 140, 255, 0.12), var(--panel) 60%);
+}
+.main-line b { color: #fff; }
+.stats .stat { color: #fff; }
+input:focus, select:focus, button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+button:not(:disabled):hover { border-color: var(--accent); }
+
+/* Types */
+.type {
+  border: none;
+  color: #fff;
+  font-weight: 600;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.45);
+  border-radius: 999px;
+  padding: 1px 9px;
+  background: var(--panel-2);
+}
+.movetable .mtype .type { font-size: 0.8em; padding: 0 7px; }
+.t-normal { background: var(--t-normal); }
+.t-fire { background: var(--t-fire); }
+.t-water { background: var(--t-water); }
+.t-electric { background: var(--t-electric); }
+.t-grass { background: var(--t-grass); }
+.t-ice { background: var(--t-ice); }
+.t-fighting { background: var(--t-fighting); }
+.t-poison { background: var(--t-poison); }
+.t-ground { background: var(--t-ground); }
+.t-flying { background: var(--t-flying); }
+.t-psychic { background: var(--t-psychic); }
+.t-bug { background: var(--t-bug); }
+.t-rock { background: var(--t-rock); }
+.t-ghost { background: var(--t-ghost); }
+.t-dragon { background: var(--t-dragon); }
+.t-dark { background: var(--t-dark); }
+.t-steel { background: var(--t-steel); }
+.t-fairy { background: var(--t-fairy); }
+.t-mystery { background: var(--t-mystery); }
+.t-electric, .t-ice, .t-ground, .t-steel, .t-normal { color: #1a1a1a; text-shadow: none; }
+
+/* Move buttons carry their type colour */
+.move-btn { border-left: 4px solid var(--type, var(--border)); }
+.moves.right .move-btn { border-left: 1px solid var(--border); border-right: 4px solid var(--type, var(--border)); }
+
+/* HP */
+input.hp-flat { width: 3.8em; }
+.hpbar {
+  flex: 1;
+  min-width: 80px;
+  height: 8px;
+  background: var(--input);
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.hpbar > span { display: block; height: 100%; background: var(--good); transition: width 0.2s; }
+.hpbar > span.mid { background: #f5c542; }
+.hpbar > span.low { background: var(--foe); }
+
+/* Opponent party with sprites */
+.chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 4px; }
+.party-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2px 4px 4px;
+  line-height: 1.15;
+  font-size: 0.85em;
+}
+.party-chip .sprite { width: 52px; height: 52px; }
