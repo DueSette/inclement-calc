@@ -376,6 +376,16 @@ export default function App() {
   const enemyBattle: Battle = { field, attacker: eBattler, defender: pBattler, attackerSide: enemy.side, defenderSide: player.side, attackerAlly: eAlly, defenderAlly: pAlly };
   const resultsOf = (battle: Battle, s: Setup) =>
     s.moves.map((m, i) => (m ? calculateDamage(battle, m, { ...ctxOf(s), isCrit: !!s.crits?.[i] }) : null));
+  // The other damage for situational moves; `likely` when the turn order shown makes it happen (same priority).
+  const altsOf = (battle: Battle, s: Setup, firstNow: boolean | null): (AltResult | null)[] =>
+    s.moves.map((m, i) => {
+      const sit = m ? situationalFor(m, s.abilityOff ? "" : s.ability) : null;
+      if (!m || !sit) return null;
+      const result = calculateDamage(battle, m, { ...ctxOf(s), isCrit: !!s.crits?.[i], ...sit.ctx });
+      if (!result.rolls.length) return null;
+      const likely = firstNow !== null && moves[m].priority === 0 && (sit.order === "first" ? firstNow : sit.order === "last" ? !firstNow : false);
+      return { tell: sit.tell, result, likely };
+    });
   const toggleCrit = (which: "player" | "enemy", s: Setup, i: number) => {
     const crits = [0, 1, 2, 3].map((j) => (j === i ? !s.crits?.[j] : !!s.crits?.[j]));
     updateSlot(which, which === "player" ? pSel : eSel, { ...s, crits });
@@ -412,6 +422,10 @@ export default function App() {
   };
   const pResults = resultsOf(playerBattle, pMon);
   const eResults = resultsOf(enemyBattle, eMon);
+  // Singles: turn order is known (null on a tie or in doubles, where it's shown per Pokémon anyway).
+  const pFirst = doubles || order === "tie" ? null : order === "player";
+  const pAlts = altsOf(playerBattle, pMon, pFirst);
+  const eAlts = altsOf(enemyBattle, eMon, pFirst === null ? null : !pFirst);
 
   const updateSlot = (which: "player" | "enemy", slot: number, s: Setup) => {
     const set = which === "player" ? setPlayer : setEnemy;
@@ -501,9 +515,9 @@ export default function App() {
       </header>
 
       <section className="movebar">
-        <MoveButtons setup={pMon} results={pResults} defender={eBattler} align="left" order={firstBadge("player")} onCrit={(i) => toggleCrit("player", pMon, i)}
+        <MoveButtons setup={pMon} results={pResults} alts={pAlts} defender={eBattler} align="left" order={firstBadge("player")} onCrit={(i) => toggleCrit("player", pMon, i)}
           selected={isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "player", index: i })} />
-        <MoveButtons setup={eMon} results={eResults} defender={pBattler} align="right" order={firstBadge("enemy")} onCrit={(i) => toggleCrit("enemy", eMon, i)}
+        <MoveButtons setup={eMon} results={eResults} alts={eAlts} defender={pBattler} align="right" order={firstBadge("enemy")} onCrit={(i) => toggleCrit("enemy", eMon, i)}
           selected={!isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "enemy", index: i })} />
       </section>
       {doubles && (
@@ -570,6 +584,32 @@ export default function App() {
 
 const pctOf = (n: number, max: number) => ((100 * n) / max).toFixed(1);
 
+// Moves whose damage depends on what happens this turn: the situation, as a MoveContext change and a short tell.
+// `order` marks the ones decided by turn order, so the tell can say when the current order makes it happen.
+type Situational = { tell: string; ctx: Ctx; order?: "first" | "last" };
+const SITUATIONAL: Record<string, Situational> = {
+  EFFECT_PAYBACK: { tell: "if it moves last", ctx: { movesLast: true }, order: "last" },
+  EFFECT_BOLT_BEAK: { tell: "if it moves first", ctx: { movesFirst: true }, order: "first" },
+  EFFECT_REVENGE: { tell: "if hit first this turn", ctx: { hitByTargetThisTurn: true } },
+  EFFECT_PURSUIT: { tell: "if the target switches", ctx: { targetSwitchingOut: true } },
+  EFFECT_ASSURANCE: { tell: "if the target was hurt this turn", ctx: { targetHurtThisTurn: true } },
+  EFFECT_RETALIATE: { tell: "after an ally fainted", ctx: { allyFaintedLastTurn: true } },
+  EFFECT_STOMPING_TANTRUM: { tell: "after its last move failed", ctx: { lastMoveFailed: true } },
+  EFFECT_LASH_OUT: { tell: "after a stat drop this turn", ctx: { statFellThisTurn: true } },
+  EFFECT_ECHOED_VOICE: { tell: "at full power (5th use in a row)", ctx: { sameMoveTurns: 4 } },
+  EFFECT_FURY_CUTTER: { tell: "at full power (4th hit in a row)", ctx: { furyCutterCount: 4 } },
+  EFFECT_ROLLOUT: { tell: "on the 5th hit", ctx: { rolloutHit: 5 } },
+};
+function situationalFor(move: string, ability: string): Situational | null {
+  const m = moves[move];
+  if (!m || m.power === 0) return null;
+  if (SITUATIONAL[m.effect]) return SITUATIONAL[m.effect];
+  if (ability === "ABILITY_ANALYTIC" && move !== "MOVE_FUTURE_SIGHT" && move !== "MOVE_DOOM_DESIRE")
+    return { tell: "with Analytic, if it moves last", ctx: { movesLast: true }, order: "last" };
+  return null;
+}
+export type AltResult = { tell: string; result: DamageResult; likely: boolean };
+
 function rangeText(r: DamageResult | null, defender: Battler): string {
   if (!r) return "";
   if (!r.rolls.length) return r.note?.startsWith("Status move") ? "status" : r.note ?? "—";
@@ -614,6 +654,7 @@ const hpToPercent = (hp: number, max: number) => (hp >= max ? 100 : ((hp + 0.5) 
 function MoveButtons(props: {
   setup: Setup;
   results: (DamageResult | null)[];
+  alts: (AltResult | null)[];
   defender: Battler;
   align: "left" | "right";
   selected: number;
@@ -633,7 +674,15 @@ function MoveButtons(props: {
             style={m ? ({ "--type": `var(--t-${moves[m].type.toLowerCase()})` } as CSSProperties) : undefined}>
             {m ? moves[m].name : "(No Move)"}
           </button>
-          <span className="move-dmg">{m ? rangeText(props.results[i], props.defender) : "—"}</span>
+          <span className="move-dmg">
+            {m ? rangeText(props.results[i], props.defender) : "—"}
+            {props.alts[i] && (
+              <span className={`alt-dmg${props.alts[i]!.likely ? " likely" : ""}`}
+                title={`${rangeText(props.alts[i]!.result, props.defender)} ${props.alts[i]!.tell}${props.alts[i]!.likely ? " (it does, with the current Speeds)" : ""}`}>
+                {" "}/ {rangeText(props.alts[i]!.result, props.defender)} <i>{props.alts[i]!.tell}</i>
+              </span>
+            )}
+          </span>
           {m && props.results[i] && !props.results[i]!.fixed && props.results[i]!.rolls.length > 0 && (
             <button className={`crit-btn${props.setup.crits?.[i] ? " on" : ""}`} onClick={() => props.onCrit(i)}
               title={props.setup.crits?.[i] ? "Counted as a critical hit: click for a normal hit" : "Count it as a critical hit"}>

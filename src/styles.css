@@ -833,3 +833,8 @@ input.hp-flat { width: 3.8em; }
 }
 .trainer-results li { padding: 4px 10px; cursor: pointer; font-size: 0.92em; }
 .trainer-results li.hi { background: var(--panel-2); color: var(--accent); }
+
+/* Situational damage next to a move (Payback, Avalanche...) */
+.alt-dmg { color: var(--muted, #9aa); font-size: 0.85em; }
+.alt-dmg i { font-style: normal; opacity: 0.85; }
+.alt-dmg.likely { color: var(--good); font-weight: 600; }
