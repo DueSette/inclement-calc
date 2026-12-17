@@ -40,7 +40,17 @@ const abilityOptions = Object.keys(abilities)
   .filter((k) => k !== "ABILITY_NONE")
   .map((k) => ({ value: k, label: abilities[k].name }))
   .sort((a, b) => a.label.localeCompare(b.label));
-const natureOptions = (meta.natures as string[]).map((n) => ({ value: n, label: n }));
+// Nature effects from the game's table (order: Attack, Defense, Speed, Sp. Atk, Sp. Def; +1 = ×1.1, −1 = ×0.9).
+const NATURE_STATS = ["atk", "def", "spe", "spa", "spd"] as const;
+const SHORT: Record<string, string> = { atk: "Atk", def: "Def", spe: "Spe", spa: "SpA", spd: "SpD" };
+function natureEffect(n: string): { up?: string; down?: string } {
+  const mods = (meta.natureStats as Record<string, number[]>)[n] ?? [];
+  return { up: NATURE_STATS[mods.indexOf(1)], down: NATURE_STATS[mods.indexOf(-1)] };
+}
+const natureOptions = (meta.natures as string[]).map((n) => {
+  const { up, down } = natureEffect(n);
+  return { value: n, label: up && down ? `${n} (+${SHORT[up]}, −${SHORT[down]})` : `${n} (neutral)` };
+});
 const trainerOptions = Object.keys(trainers)
   .filter((k) => trainers[k].party.length)
   .map((k) => ({ value: k, label: `${trainers[k].class} ${trainers[k].name} (${k.replace("TRAINER_", "")})` }))
@@ -1147,6 +1157,7 @@ function MonPanel(props: {
   const sel = props.doubles ? props.state.sel : 0;
   const s = props.state.slots[sel];
   const [spriteMenu, setSpriteMenu] = useState<number | null>(null);
+  const nat = natureEffect(s.nature);
   const { onChange, battler } = props;
   const side = props.state.side;
   const set = <K extends keyof Setup>(k: K, v: Setup[K]) => onChange({ ...s, [k]: v });
@@ -1200,8 +1211,10 @@ function MonPanel(props: {
         </thead>
         <tbody>
           {STATS.map((k) => (
-            <tr key={k}>
-              <th>{STAT_LABEL[k]}</th>
+            <tr key={k} className={nat.up === k ? "nat-up" : nat.down === k ? "nat-down" : ""}>
+              <th title={nat.up === k ? `Raised 10% by ${s.nature}` : nat.down === k ? `Lowered 10% by ${s.nature}` : undefined}>
+                {STAT_LABEL[k]}{nat.up === k ? " ▲" : nat.down === k ? " ▼" : ""}
+              </th>
               <td className="base">{sp.baseStats[k]}</td>
               <td><input type="number" min={0} max={31} value={s.ivs[k]}
                 onChange={(e) => set("ivs", { ...s.ivs, [k]: clamp(+e.target.value, 0, 31) })} /></td>

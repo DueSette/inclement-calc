@@ -891,3 +891,6 @@ input.evs-off { opacity: 0.4; text-decoration: line-through; }
 /* Fight notes */
 .panel.notes { border-top: 3px solid #f5c542; }
 .panel.notes textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 90px; font: inherit; line-height: 1.4; }
+/* Nature: raised / lowered stat */
+tr.nat-up th { color: var(--good); }
+tr.nat-down th { color: var(--foe); }
