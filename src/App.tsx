@@ -554,7 +554,6 @@ export default function App() {
 
   return (
     <main>
-      {handoff && <HandoffBanner h={handoff} box={box} onImport={(replace) => applyHandoff(handoff, replace)} onClose={closeHandoff} />}
       <header className="topbar">
         <h1>Inclement Emerald Calc</h1>
         <span className="muted">Damage and AI from Inclement Emerald's own source (v1.13)</span>
@@ -589,9 +588,13 @@ export default function App() {
           onSel={(i) => setPlayer((st) => ({ ...st, sel: i }))}
           onChange={(s) => updateSlot("player", pSel, s)}
           onSide={(side) => setPlayer((st) => ({ ...st, side }))} field={field} others={[pAlly, eBattler, eAlly]}
-          footer={<BoxPanel entries={box} onEntries={setBox} activeId={pMon.boxId} onLoad={loadFromBox}
-            onSaveCurrent={saveCurrent} makeSetup={fromImported}
-            onSaveFile={(h, d, top) => { setHandoff(h); setDifficulty(d); if (top) setPlayerLevel(top); }} />} />
+          footer={<>
+            <BoxPanel entries={box} onEntries={setBox} activeId={pMon.boxId} onLoad={loadFromBox}
+              onSaveCurrent={saveCurrent} makeSetup={fromImported}
+              onSaveFile={(h, d, top) => { setHandoff(h); setDifficulty(d); if (top) setPlayerLevel(top); }} />
+            {/* Import confirmations (save file, NuzDiary link) appear here, next to the saved Pokémon they change. */}
+            {handoff && <HandoffBanner h={handoff} box={box} onImport={(replace) => applyHandoff(handoff, replace)} onClose={closeHandoff} />}
+          </>} />
 
         <div className="center">
           <FieldPanel doubles={doubles} setDoubles={setDoubles} weather={weather} setWeather={setWeather}
@@ -769,8 +772,10 @@ function MoveButtons(props: {
 function HandoffBanner(p: { h: DecodedHandoff; box: BoxEntry[]; onImport: (replace: boolean) => void; onClose: () => void }) {
   const count = (s: string) => p.h.mons.filter((m) => m.state === s).length;
   const updates = p.h.mons.filter((m) => m.pid !== undefined && p.box.some((e) => e.pid === m.pid)).length;
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => { void ref.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, []);
   return (
-    <section className="panel handoff">
+    <section className="panel handoff" ref={ref}>
       <div className="line">
         <b>From {p.h.from ?? "NuzDiary"}{p.h.run ? `: ${p.h.run}` : ""}</b>
         {p.h.mons.length > 0 && (

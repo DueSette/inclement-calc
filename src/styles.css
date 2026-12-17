@@ -458,6 +458,7 @@ textarea.import {
 .panel.handoff {
   border-color: var(--accent);
 }
+.panel .panel.handoff { margin-top: 0.6rem; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
 
 .save-pick {
   border: 1px solid var(--accent);
