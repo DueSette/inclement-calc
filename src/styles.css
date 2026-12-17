@@ -887,3 +887,7 @@ button.next-mon:hover:not(:disabled) { border-color: var(--accent); }
 .stage-ctl select.down { color: var(--foe); font-weight: 700; }
 .level-cap-btn { font-size: 0.85em; padding: 1px 8px; border-color: var(--accent); color: var(--accent); }
 input.evs-off { opacity: 0.4; text-decoration: line-through; }
+
+/* Fight notes */
+.panel.notes { border-top: 3px solid #f5c542; }
+.panel.notes textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 90px; font: inherit; line-height: 1.4; }

@@ -615,6 +615,7 @@ export default function App() {
               <p className="muted">Load a trainer's Pokémon in the opponent's panel to see what the AI will do.</p>
             </section>
           )}
+          <FightNotes trainer={enemyTrainer?.trainer ?? trainerKey} />
         </div>
 
         <MonPanel title="Opponent" state={enemy} doubles={doubles} battler={eBattler}
@@ -1083,6 +1084,40 @@ function FaintMenu({ species, party, active, fainted, onReplace, onFaint, onClos
       <button onClick={onFaint}>Just mark it KO'd</button>
       <button className="icon" onClick={onClose} aria-label="Close">×</button>
     </div>
+  );
+}
+
+// ---------- Notes ----------
+
+const NOTES_KEY = "inclement-calc.notes.v1";
+const loadNotes = (): Record<string, string> => {
+  try {
+    const v = JSON.parse(localStorage.getItem(NOTES_KEY) ?? "{}");
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+};
+
+/** Free notes for the fight, one per trainer, kept in this browser. */
+function FightNotes({ trainer }: { trainer: string }) {
+  const [notes, setNotes] = useState(loadNotes);
+  const text = notes[trainer] ?? "";
+  const write = (v: string) => {
+    const next = { ...notes };
+    if (v.trim()) next[trainer] = v;
+    else delete next[trainer];
+    setNotes(next);
+    localStorage.setItem(NOTES_KEY, JSON.stringify(next));
+  };
+  const t = trainers[trainer];
+  return (
+    <section className="panel notes">
+      <h2>Notes{t ? `: ${t.class} ${t.name}` : ""}</h2>
+      <textarea value={text} onChange={(e) => write(e.target.value)} rows={5}
+        placeholder="Your plan for this fight: leads, threats, what to switch into..." />
+      <div className="muted small">Saved in this browser, one note per trainer.</div>
+    </section>
   );
 }
 
