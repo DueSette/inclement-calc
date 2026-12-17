@@ -34,6 +34,8 @@ export interface Species {
   canEvolve: boolean;
   /** Mega Stone → Mega species. */
   megas?: Record<string, string>;
+  /** Species it evolves into (not Mega / Primal). */
+  evolvesTo?: string[];
   flags?: string[];
 }
 

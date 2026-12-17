@@ -894,3 +894,10 @@ input.evs-off { opacity: 0.4; text-decoration: line-through; }
 /* Nature: raised / lowered stat */
 tr.nat-up th { color: var(--good); }
 tr.nat-down th { color: var(--foe); }
+
+/* Evolution line picker */
+.evo-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; margin: 0.3rem 0; }
+.evo-chip { display: inline-flex; flex-direction: column; align-items: center; padding: 1px 6px; }
+.evo-chip .sprite { width: 36px; height: 36px; }
+.evo-chip.on { border-color: var(--accent); }
+.evo-chip:disabled { opacity: 1; cursor: default; background: var(--panel-2); }

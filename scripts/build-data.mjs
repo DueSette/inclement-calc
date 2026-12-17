@@ -201,6 +201,10 @@ for (const [k, s] of Object.entries(baseStats)) {
     weight: dexWeight[nationalDex[k]] ?? 0,
     // Has an evolution other than Mega / Primal (CanEvolve, used by Eviolite).
     canEvolve: (evolutions[k] ?? []).some((e) => !["EVO_MEGA_EVOLUTION", "EVO_MOVE_MEGA_EVOLUTION", "EVO_PRIMAL_REVERSION"].includes(e[0])),
+    // What it evolves into (not Mega / Primal), for the "evolution line" picker.
+    ...((evolutions[k] ?? []).some((e) => !["EVO_MEGA_EVOLUTION", "EVO_MOVE_MEGA_EVOLUTION", "EVO_PRIMAL_REVERSION"].includes(e[0]))
+      ? { evolvesTo: [...new Set(evolutions[k].filter((e) => !["EVO_MEGA_EVOLUTION", "EVO_MOVE_MEGA_EVOLUTION", "EVO_PRIMAL_REVERSION"].includes(e[0])).map((e) => e[2]))] }
+      : {}),
     ...((evolutions[k] ?? []).some((e) => e[0] === "EVO_MEGA_EVOLUTION")
       ? { megas: Object.fromEntries(evolutions[k].filter((e) => e[0] === "EVO_MEGA_EVOLUTION").map((e) => [e[1], e[2]])) }
       : {}),

@@ -47,6 +47,24 @@ function natureEffect(n: string): { up?: string; down?: string } {
   const mods = (meta.natureStats as Record<string, number[]>)[n] ?? [];
   return { up: NATURE_STATS[mods.indexOf(1)], down: NATURE_STATS[mods.indexOf(-1)] };
 }
+// Evolution lines: the whole family (first stage down to every branch), in order.
+const prevo = new Map<string, string>();
+for (const [k, sp] of Object.entries(species)) for (const to of sp.evolvesTo ?? []) if (!prevo.has(to)) prevo.set(to, k);
+function evolutionLine(k: string): string[] {
+  const seen = new Set<string>();
+  let root = k;
+  while (prevo.has(root) && !seen.has(root)) { seen.add(root); root = prevo.get(root)!; }
+  const line: string[] = [];
+  const queue = [root];
+  while (queue.length) {
+    const x = queue.shift()!;
+    if (line.includes(x) || !species[x]) continue;
+    line.push(x);
+    queue.push(...(species[x].evolvesTo ?? []));
+  }
+  return line;
+}
+
 const natureOptions = (meta.natures as string[]).map((n) => {
   const { up, down } = natureEffect(n);
   return { value: n, label: up && down ? `${n} (+${SHORT[up]}, −${SHORT[down]})` : `${n} (neutral)` };
@@ -1097,6 +1115,31 @@ function FaintMenu({ species, party, active, fainted, onReplace, onFaint, onClos
   );
 }
 
+/** Turn it into another member of its line (Aron → Aggron), keeping level, build, HP and boosts. */
+function EvolutionLine({ s, onChange }: { s: Setup; onChange: (s: Setup) => void }) {
+  const base = species[s.species]?.baseSpecies ?? s.species; // a Mega shows its base form's line
+  const line = evolutionLine(base);
+  if (line.length < 2) return null;
+  const to = (k: string) => {
+    const from = species[s.species];
+    const slot = Math.max(0, (from.abilities ?? []).indexOf(s.ability));
+    const abilities = species[k].abilities ?? [];
+    onChange({ ...s, species: k, ability: abilities[slot] ?? abilities[0] ?? s.ability, baseAbility: undefined });
+  };
+  return (
+    <div className="evo-line" title="Same level, build, HP and boosts; the ability keeps its slot">
+      <span className="muted small">Evolution line</span>
+      {line.map((k) => (
+        <button key={k} className={`chip evo-chip${k === s.species || k === base ? " on" : ""}`} disabled={k === s.species}
+          onClick={() => to(k)}>
+          <Sprite key={k} species={k} />
+          <span className="small">{speciesLabel(k)}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 // ---------- Notes ----------
 
 const NOTES_KEY = "inclement-calc.notes.v1";
@@ -1192,6 +1235,7 @@ function MonPanel(props: {
         {speciesOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
       <MegaButtons s={s} onChange={onChange} />
+      <EvolutionLine s={s} onChange={onChange} />
       <div className="line">
         <span className="types">{sp.types.map((t) => <TypeTag key={t} type={t} />)}</span>
         <label className="inline">Level
