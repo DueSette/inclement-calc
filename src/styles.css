@@ -838,3 +838,17 @@ input.hp-flat { width: 3.8em; }
 .alt-dmg { color: var(--muted, #9aa); font-size: 0.85em; }
 .alt-dmg i { font-style: normal; opacity: 0.85; }
 .alt-dmg.likely { color: var(--good); font-weight: 600; }
+
+/* Hazards in the Field column: your half | opponent's half */
+.hazards-title { margin: 0.8rem 0 0.3rem; text-align: center; }
+.hazard-split { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.hazard-side { padding: 6px 8px 8px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.hazard-side.mine { background: linear-gradient(180deg, color-mix(in srgb, var(--mine) 18%, transparent), transparent 70%); border-top: 3px solid var(--mine); }
+.hazard-side.foe { background: linear-gradient(180deg, color-mix(in srgb, var(--foe) 18%, transparent), transparent 70%); border-top: 3px solid var(--foe); border-left: 2px dashed var(--border); }
+.hazard-side-title { font-weight: 700; font-size: 0.85em; text-align: center; }
+.hazard-side.mine .hazard-side-title { color: var(--mine); }
+.hazard-side.foe .hazard-side-title { color: var(--foe); }
+.hazard-side .hazard-strip { margin: 0; justify-content: center; }
+.hz-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 0.85em; }
+.hz-row .seg { padding: 1px 7px; min-width: 0; }
+.hz-row .seg-group { display: inline-flex; }

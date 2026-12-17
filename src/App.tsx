@@ -549,7 +549,9 @@ export default function App() {
         <div className="center">
           <FieldPanel doubles={doubles} setDoubles={setDoubles} weather={weather} setWeather={setWeather}
             weatherSource={weatherSource} setWeatherSource={setWeatherSource} terrain={terrain} setTerrain={setTerrain}
-            rooms={rooms} setRooms={setRooms} />
+            rooms={rooms} setRooms={setRooms}
+            playerSide={player.side} enemySide={enemy.side}
+            onPlayerSide={(side) => setPlayer((st) => ({ ...st, side }))} onEnemySide={(side) => setEnemy((st) => ({ ...st, side }))} />
           {enemyTrainer ? (
             <AiPanel trainer={enemyTrainer.trainer} doubles={doubles}
               enemyParty={enemyTrainer.party} enemyActive={enemyTrainer.active} enemyFainted={enemyTrainer.fainted ?? []}
@@ -827,10 +829,41 @@ function HazardStrip({ side }: { side: Side }) {
   for (let i = 0; i < (side.spikes ?? 0); i++) icons.push({ img: "caltrop.png", title: `Spikes ${side.spikes}` });
   for (let i = 0; i < (side.toxicSpikes ?? 0); i++) icons.push({ img: "poisoncaltrop.png", title: `Toxic Spikes ${side.toxicSpikes}` });
   if (side.stickyWeb) icons.push({ img: "web.png", title: "Sticky Web" });
-  if (!icons.length) return null;
   return (
     <div className="hazard-strip">
+      {!icons.length && <span className="muted small">None</span>}
       {icons.map((h, i) => <img key={i} src={FX + h.img} alt={h.title} title={h.title} className={`hz hz-${h.img.split(".")[0]}`} />)}
+    </div>
+  );
+}
+
+// One side's hazards: the ones that hurt or slow whoever switches in on that side.
+function HazardControls({ who, title, side, onSide }: { who: "mine" | "foe"; title: string; side: Side; onSide: (s: Side) => void }) {
+  const set = <K extends keyof Side>(k: K, v: Side[K]) => onSide({ ...side, [k]: v });
+  const layers = (k: "spikes" | "toxicSpikes", label: string, max: number) => (
+    <div className="hz-row">
+      <span>{label}</span>
+      <span className="seg-group">
+        {Array.from({ length: max + 1 }, (_, n) => (
+          <button key={n} className={`seg${(side[k] ?? 0) === n ? " on" : ""}`} onClick={() => set(k, n)}>{n}</button>
+        ))}
+      </span>
+    </div>
+  );
+  return (
+    <div className={`hazard-side ${who}`}>
+      <div className="hazard-side-title">{title}</div>
+      <HazardStrip side={side} />
+      <div className="hz-row">
+        <span>Stealth Rock</span>
+        <button className={`seg${side.stealthRock ? " on" : ""}`} onClick={() => set("stealthRock", !side.stealthRock)}>{side.stealthRock ? "On" : "Off"}</button>
+      </div>
+      {layers("spikes", "Spikes", 3)}
+      {layers("toxicSpikes", "Toxic Spikes", 2)}
+      <div className="hz-row">
+        <span>Sticky Web</span>
+        <button className={`seg${side.stickyWeb ? " on" : ""}`} onClick={() => set("stickyWeb", !side.stickyWeb)}>{side.stickyWeb ? "On" : "Off"}</button>
+      </div>
     </div>
   );
 }
@@ -846,6 +879,10 @@ function FieldPanel(p: {
   setTerrain: (v: Terrain) => void;
   rooms: Rooms;
   setRooms: (v: Rooms) => void;
+  playerSide: Side;
+  enemySide: Side;
+  onPlayerSide: (s: Side) => void;
+  onEnemySide: (s: Side) => void;
 }) {
   const room = (k: keyof Rooms, label: string) => (
     <Toggle label={label} value={!!p.rooms[k]} onChange={(v) => p.setRooms({ ...p.rooms, [k]: v })} />
@@ -878,6 +915,11 @@ function FieldPanel(p: {
         {room("gravity", "Gravity")}
         {room("magicRoom", "Magic Room")}
         {room("wonderRoom", "Wonder Room")}
+      </div>
+      <h3 className="hazards-title">Entry hazards</h3>
+      <div className="hazard-split">
+        <HazardControls who="mine" title="Your side" side={p.playerSide} onSide={p.onPlayerSide} />
+        <HazardControls who="foe" title="Opponent's side" side={p.enemySide} onSide={p.onEnemySide} />
       </div>
     </section>
   );
@@ -1098,16 +1140,6 @@ function MonPanel(props: {
       </table>
 
       <h3>This side of the field</h3>
-      <HazardStrip side={side} />
-      <div className="toggles">
-        <span className="muted small">Hazards</span>
-        <Toggle label="Stealth Rock" value={!!side.stealthRock} onChange={(v) => sideSet("stealthRock", v)} />
-        <Segmented value={String(side.spikes ?? 0)} onChange={(v) => sideSet("spikes", +v)}
-          options={[0, 1, 2, 3].map((n) => ({ value: String(n), label: n ? `Spikes ${n}` : "No Spikes" }))} />
-        <Segmented value={String(side.toxicSpikes ?? 0)} onChange={(v) => sideSet("toxicSpikes", +v)}
-          options={[0, 1, 2].map((n) => ({ value: String(n), label: n ? `Toxic Spikes ${n}` : "No Toxic Spikes" }))} />
-        <Toggle label="Sticky Web" value={!!side.stickyWeb} onChange={(v) => sideSet("stickyWeb", v)} />
-      </div>
       {hazard.damage > 0 && (
         <div className="muted small">
           Switching in costs {speciesLabel(s.species)} {hazard.damage} HP
