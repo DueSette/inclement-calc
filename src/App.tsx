@@ -1115,29 +1115,11 @@ function FaintMenu({ species, party, active, fainted, onReplace, onFaint, onClos
   );
 }
 
-/** Turn it into another member of its line (Aron → Aggron), keeping level, build, HP and boosts. */
-function EvolutionLine({ s, onChange }: { s: Setup; onChange: (s: Setup) => void }) {
-  const base = species[s.species]?.baseSpecies ?? s.species; // a Mega shows its base form's line
-  const line = evolutionLine(base);
-  if (line.length < 2) return null;
-  const to = (k: string) => {
-    const from = species[s.species];
-    const slot = Math.max(0, (from.abilities ?? []).indexOf(s.ability));
-    const abilities = species[k].abilities ?? [];
-    onChange({ ...s, species: k, ability: abilities[slot] ?? abilities[0] ?? s.ability, baseAbility: undefined });
-  };
-  return (
-    <div className="evo-line" title="Same level, build, HP and boosts; the ability keeps its slot">
-      <span className="muted small">Evolution line</span>
-      {line.map((k) => (
-        <button key={k} className={`chip evo-chip${k === s.species || k === base ? " on" : ""}`} disabled={k === s.species}
-          onClick={() => to(k)}>
-          <Sprite key={k} species={k} />
-          <span className="small">{speciesLabel(k)}</span>
-        </button>
-      ))}
-    </div>
-  );
+/** Another member of its line (Aron → Aggron), keeping level, build, HP and boosts; the ability keeps its slot. */
+function evolveTo(s: Setup, k: string): Setup {
+  const slot = Math.max(0, (species[s.species]?.abilities ?? []).indexOf(s.ability));
+  const abilities = species[k].abilities ?? [];
+  return { ...s, species: k, ability: abilities[slot] ?? abilities[0] ?? s.ability, baseAbility: undefined };
 }
 
 // ---------- Notes ----------
@@ -1230,12 +1212,24 @@ function MonPanel(props: {
         ))}
       </div>
       {props.header}
-      <select className="wide species" value={s.species}
-        onChange={(e) => onChange({ ...defaultSetup(e.target.value, s.moves), level: s.level })}>
-        {speciesOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select>
+      {(() => {
+        // Its evolution line comes first: picking one of those keeps the build (Aron → Aggron to plan a fight).
+        const line = evolutionLine(species[s.species]?.baseSpecies ?? s.species);
+        return (
+          <select className="wide species" value={s.species}
+            onChange={(e) => onChange(line.includes(e.target.value) ? evolveTo(s, e.target.value) : { ...defaultSetup(e.target.value, s.moves), level: s.level })}>
+            {line.length > 1 && (
+              <optgroup label="Its evolution line (keeps the build)">
+                {line.map((k) => <option key={`line-${k}`} value={k}>{speciesLabel(k)}</option>)}
+              </optgroup>
+            )}
+            <optgroup label={line.length > 1 ? "All Pokémon" : "Pokémon"}>
+              {speciesOptions.filter((o) => line.length < 2 || !line.includes(o.value)).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </optgroup>
+          </select>
+        );
+      })()}
       <MegaButtons s={s} onChange={onChange} />
-      <EvolutionLine s={s} onChange={onChange} />
       <div className="line">
         <span className="types">{sp.types.map((t) => <TypeTag key={t} type={t} />)}</span>
         <label className="inline">Level
