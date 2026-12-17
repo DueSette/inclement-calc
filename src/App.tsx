@@ -470,7 +470,7 @@ export default function App() {
           onSel={(i) => setEnemy((st) => ({ ...st, sel: i }))}
           onChange={(s) => updateSlot("enemy", eSel, s)}
           onSide={(side) => setEnemy((st) => ({ ...st, side }))} field={field} others={[eAlly, pBattler, pAlly]}
-          header={<TrainerLoader onLoad={loadTrainerMon}
+          footer={<TrainerLoader onLoad={loadTrainerMon}
             canFaint={enemyTrainer?.trainer === trainerKey} fainted={enemyTrainer?.trainer === trainerKey ? enemyTrainer.fainted ?? [] : []}
             onToggleFainted={toggleFainted} difficulty={difficulty} setDifficulty={setDifficulty}
             trainerEvs={trainerEvs} setTrainerEvs={setTrainerEvs}
