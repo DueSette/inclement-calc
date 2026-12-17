@@ -73,6 +73,8 @@ export interface Setup {
   /** Item used up / knocked off, ability suppressed (Gastro Acid, Neutralizing Gas...): kept but not counted. */
   itemOff?: boolean;
   abilityOff?: boolean;
+  /** The ability before Mega Evolving, to put back on Revert. */
+  baseAbility?: string;
   /** Per move slot: count it as a critical hit. */
   crits?: boolean[];
   /** End-of-turn damage only. Optional so older saved setups still load. */
@@ -341,9 +343,15 @@ export default function App() {
     const set = which === "player" ? setPlayer : setEnemy;
     if (which === "player" && s.boxId) {
       const entry = box.find((e) => e.id === s.boxId);
-      // A different species is a different Pokémon: stop saving into the old entry.
-      if (!entry || entry.setup.species !== s.species) s = { ...s, boxId: undefined };
-      else setBox((b) => b.map((e) => (e.id === s.boxId ? { ...e, setup: buildOf(s) } : e)));
+      // A different species is a different Pokémon: stop saving into the old entry. Its Mega form is the same
+      // Pokémon: edits still save, but the entry keeps its base form and ability.
+      const baseOf = (k: string) => species[k]?.baseSpecies ?? k;
+      if (!entry || baseOf(entry.setup.species) !== baseOf(s.species)) s = { ...s, boxId: undefined };
+      else if (entry.setup.species === s.species) setBox((b) => b.map((e) => (e.id === s.boxId ? { ...e, setup: buildOf(s) } : e)));
+      else {
+        const keep = { species: entry.setup.species, ability: entry.setup.ability };
+        setBox((b) => b.map((e) => (e.id === s.boxId ? { ...e, setup: { ...buildOf(s), ...keep } } : e)));
+      }
     }
     set((st) => ({ ...st, slots: (slot === 0 ? [s, st.slots[1]] : [st.slots[0], s]) as [Setup, Setup] }));
   };
@@ -487,6 +495,28 @@ function rangeText(r: DamageResult | null, defender: Battler): string {
 }
 
 const critPct = (c: number) => (c >= 1 ? "100%" : c >= 0.1 ? `${Math.round(c * 100)}%` : `${(c * 100).toFixed(1)}%`);
+
+/** Mega Evolve (or revert) in place: same build, HP, status and boosts; the Mega takes its own ability and the stone. */
+function MegaButtons({ s, onChange }: { s: Setup; onChange: (s: Setup) => void }) {
+  const base = species[s.species]?.baseSpecies ?? s.species;
+  const megas = Object.entries(species[base]?.megas ?? {});
+  if (!megas.length) return null;
+  const isMega = s.species !== base;
+  return (
+    <div className="toggles mega-row">
+      {megas.map(([stone, mega]) => (
+        <button key={mega} className={`seg mega ${s.species === mega ? "on" : ""}`}
+          title={s.species === mega ? "Revert to the base form" : `Mega Evolve (holds ${items[stone]?.name ?? stone})`}
+          onClick={() => s.species === mega
+            ? onChange({ ...s, species: base, ability: s.baseAbility ?? species[base].abilities[0] ?? s.ability, baseAbility: undefined })
+            : onChange({ ...s, species: mega, ability: species[mega].abilities[0] ?? s.ability, item: stone, itemOff: false,
+              baseAbility: isMega ? s.baseAbility : s.ability })}>
+          {s.species === mega ? `✦ ${species[mega].form ?? "Mega"} · Revert` : `Mega Evolve${megas.length > 1 ? ` ${(species[mega].form ?? "").replace(/^Mega ?/, "")}` : ""}`}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /** A type name in its colour. */
 function TypeTag({ type }: { type: string }) {
@@ -782,6 +812,7 @@ function MonPanel(props: {
         onChange={(e) => onChange({ ...defaultSetup(e.target.value, s.moves), level: s.level })}>
         {speciesOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
+      <MegaButtons s={s} onChange={onChange} />
       <div className="line">
         <span className="types">{sp.types.map((t) => <TypeTag key={t} type={t} />)}</span>
         <label className="inline">Level

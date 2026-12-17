@@ -697,3 +697,8 @@ input.hp-flat { width: 3.8em; }
 .order-second .order-badge { background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); }
 .order-tie .order-badge { background: #f5c542; color: #1a1a1a; }
 .speed-now { color: #f5c542; font-weight: 700; }
+
+/* Mega Evolution */
+.mega-row { justify-content: center; }
+.seg.mega { border-color: #c77dff; color: #e3c4ff; }
+.seg.mega.on { background: linear-gradient(90deg, #7b2cbf, #c77dff); color: #fff; border-color: #c77dff; box-shadow: 0 0 10px rgba(199, 125, 255, 0.45); }
