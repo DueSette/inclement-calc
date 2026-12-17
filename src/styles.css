@@ -885,3 +885,4 @@ button.next-mon:hover:not(:disabled) { border-color: var(--accent); }
 .stage-ctl select.up { color: var(--good); font-weight: 700; }
 .stage-ctl select.down { color: var(--foe); font-weight: 700; }
 .level-cap-btn { font-size: 0.85em; padding: 1px 8px; border-color: var(--accent); color: var(--accent); }
+input.evs-off { opacity: 0.4; text-decoration: line-through; }

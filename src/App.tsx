@@ -400,10 +400,12 @@ export default function App() {
   const pMon = player.slots[pSel];
   const eMon = enemy.slots[eSel];
   // Leech Seed: the seeded Pokémon feeds the one facing it (in doubles we assume the selected one seeded it).
-  const pBattler = useMemo(() => ({ ...toBattler(pMon), leechFrom: seedFrom(eMon) }), [pMon, eMon]);
-  const eBattler = useMemo(() => ({ ...toBattler(eMon), leechFrom: seedFrom(pMon) }), [pMon, eMon]);
+  // "Trainer EVs off" (Normal difficulty) leaves EVs out on both sides: your Pokémon are calculated without theirs too.
+  const mine = (x: Setup): Setup => (trainerEvs ? x : { ...x, evs: EV0 });
+  const pBattler = useMemo(() => ({ ...toBattler(mine(pMon)), leechFrom: seedFrom(eMon) }), [pMon, eMon, trainerEvs]); // eslint-disable-line react-hooks/exhaustive-deps
+  const eBattler = useMemo(() => ({ ...toBattler(eMon), leechFrom: seedFrom(mine(pMon)) }), [pMon, eMon, trainerEvs]); // eslint-disable-line react-hooks/exhaustive-deps
   // In doubles the other slot of each side is the partner (Friend Guard, Battery, Helping Hand-style boosts...).
-  const pAlly = useMemo(() => (doubles ? toBattler(player.slots[1 - pSel]) : undefined), [doubles, player.slots, pSel]);
+  const pAlly = useMemo(() => (doubles ? toBattler(mine(player.slots[1 - pSel])) : undefined), [doubles, player.slots, pSel, trainerEvs]); // eslint-disable-line react-hooks/exhaustive-deps
   const eAlly = useMemo(() => (doubles ? toBattler(enemy.slots[1 - eSel]) : undefined), [doubles, enemy.slots, eSel]);
 
   const playerBattle: Battle = { field, attacker: pBattler, defender: eBattler, attackerSide: player.side, defenderSide: enemy.side, attackerAlly: pAlly, defenderAlly: eAlly };
@@ -432,7 +434,7 @@ export default function App() {
   const fieldMons = doubles
     ? ([["player", 0], ["player", 1], ["enemy", 0], ["enemy", 1]] as const).map(([side, slot]) => {
         const st = side === "player" ? player : enemy;
-        const b = toBattler(st.slots[slot]);
+        const b = toBattler(side === "player" ? mine(st.slots[slot]) : st.slots[slot]);
         return { side, slot, species: st.slots[slot].species, b, sideState: st.side };
       })
     : [];
@@ -583,7 +585,7 @@ export default function App() {
         others={isPlayer ? [eAlly, pBattler, pAlly] : [pAlly, eBattler, eAlly]} />
 
       <div className="grid">
-        <MonPanel title="Your Pokémon" state={player} doubles={doubles} battler={pBattler} levelCap={playerLevel}
+        <MonPanel title="Your Pokémon" state={player} doubles={doubles} battler={pBattler} levelCap={playerLevel} evsOff={!trainerEvs}
           onSel={(i) => setPlayer((st) => ({ ...st, sel: i }))}
           onChange={(s) => updateSlot("player", pSel, s)}
           onSide={(side) => setPlayer((st) => ({ ...st, side }))} field={field} others={[pAlly, eBattler, eAlly]}
@@ -601,7 +603,7 @@ export default function App() {
             <AiPanel trainer={enemyTrainer.trainer} doubles={doubles} onSendIn={sendIn}
               enemyParty={enemyTrainer.party} enemyActive={enemyTrainer.active} enemyFainted={enemyTrainer.fainted ?? []}
               enemyOnField={enemy.slots} aiSlot={eSel} onAiSlot={(i) => setEnemy((st) => ({ ...st, sel: i }))}
-              players={player.slots} bench={bench} weather={weather} weatherSource={weatherSource} terrain={terrain}
+              players={[mine(player.slots[0]), mine(player.slots[1])]} bench={bench.map(mine)} weather={weather} weatherSource={weatherSource} terrain={terrain}
               trickRoom={rooms.trickRoom} gravity={rooms.gravity}
               playerSide={player.side} enemySide={enemy.side} />
           ) : (
@@ -1022,8 +1024,8 @@ function TrainerLoader({ onLoad, active, fainted, canFaint, onToggleFainted, dif
             {["Normal", "Hard", "Challenge", "Insanity"].map((v) => <option key={v}>{v}</option>)}
           </select>
         </label>
-        <span title="Trainer Pokémon's EVs from their preset spreads. Inclement leaves them out on Normal difficulty.">
-          <Toggle label={trainerEvs ? "Trainer EVs on" : "Trainer EVs off"} value={trainerEvs} onChange={setTrainerEvs} />
+        <span title="EVs for everyone: trainers' preset spreads and your Pokémon's EVs. Inclement leaves them out on Normal difficulty.">
+          <Toggle label={trainerEvs ? "EVs on" : "EVs off"} value={trainerEvs} onChange={setTrainerEvs} />
         </span>
         {t.double && <span className="tag">double battle</span>}
       </div>
@@ -1093,6 +1095,8 @@ function MonPanel(props: {
   /** The other battlers on the field (Cloud Nine / Air Lock). */
   others: (Battler | undefined)[];
   header?: ReactNode;
+  /** EVs are left out of the calculation (Trainer EVs off). */
+  evsOff?: boolean;
   /** Your side: the level cap, for the "Level up to" button. */
   levelCap?: number;
   /** Menu opened by clicking the selected Pokémon's sprite at the top (opponent: fainted / replacement). */
@@ -1161,7 +1165,8 @@ function MonPanel(props: {
               <td className="base">{sp.baseStats[k]}</td>
               <td><input type="number" min={0} max={31} value={s.ivs[k]}
                 onChange={(e) => set("ivs", { ...s.ivs, [k]: clamp(+e.target.value, 0, 31) })} /></td>
-              <td><input type="number" min={0} max={255} value={s.evs[k]}
+              <td><input type="number" min={0} max={255} value={s.evs[k]} className={props.evsOff ? "evs-off" : ""}
+                title={props.evsOff ? "EVs are off (Trainer EVs off): not counted" : undefined}
                 onChange={(e) => set("evs", { ...s.evs, [k]: clamp(+e.target.value, 0, 255) })} /></td>
               <td className="stat">
                 {k === "spe" && speedNow !== battler.stats.spe

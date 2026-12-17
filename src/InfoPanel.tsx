@@ -53,8 +53,9 @@ function InfoContent() {
             the stat and, when something changes it, the Speed in battle (e.g. 119 → 297).</li>
           <li><b>HP</b>: type the HP value or the percentage. <b>Item / Ability On-Off</b>: Off keeps it selected but ignores
             it (a used berry, Knock Off, Gastro Acid). <b>Mega Evolve</b>: switches form in place, keeping the build.</li>
-          <li><b>Trainer EVs</b>: trainer Pokémon get the EVs of their preset spread. Inclement leaves them out on Normal
-            difficulty, so picking Normal turns this off; you can flip it. <b>Level cap</b>: most trainers' levels
+          <li><b>EVs on / off</b>: on, trainer Pokémon get the EVs of their preset spread and yours count. Inclement leaves EVs
+            out on Normal difficulty, so picking Normal turns this off for both sides (your EVs stay saved, just greyed
+            out and not counted); you can flip it. <b>Level cap</b>: most trainers' levels
             follow it, and it follows your team's highest level by itself (you can type it too). Changing it updates the
             loaded trainer's Pokémon. <b>Level up to Lv…</b> next to your Pokémon's level sets it to the cap. <b>+ / −</b>
             next to a stat change its stage one step</li>
