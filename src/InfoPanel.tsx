@@ -54,8 +54,10 @@ function InfoContent() {
           <li><b>HP</b>: type the HP value or the percentage. <b>Item / Ability On-Off</b>: Off keeps it selected but ignores
             it (a used berry, Knock Off, Gastro Acid). <b>Mega Evolve</b>: switches form in place, keeping the build.</li>
           <li><b>Trainer EVs</b>: trainer Pokémon get the EVs of their preset spread. Inclement leaves them out on Normal
-            difficulty, so picking Normal turns this off; you can flip it. <b>Your highest level</b>: most trainers' levels
-            follow it.</li>
+            difficulty, so picking Normal turns this off; you can flip it. <b>Level cap</b>: most trainers' levels
+            follow it, and it follows your team's highest level by itself (you can type it too). Changing it updates the
+            loaded trainer's Pokémon. <b>Level up to Lv…</b> next to your Pokémon's level sets it to the cap. <b>+ / −</b>
+            next to a stat change its stage one step</li>
           <li><b>Draining moves</b> (Drain Punch, Giga Drain...) show "heals x%" of the user's max HP next to their damage
             (Big Root: ×1.5 in Inclement; Liquid Ooze: "loses"). <b>Leech Seeded / Ingrain / Aqua Ring</b> count in
             end-of-turn HP; a seeded Pokémon's 1/8 heals the Pokémon facing it.</li>

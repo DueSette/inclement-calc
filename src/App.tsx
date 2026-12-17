@@ -291,6 +291,10 @@ export default function App() {
   };
   const [playerLevel, setPlayerLevel] = useState(15);
   useEffect(() => saveBox(box), [box]);
+  // The level enemy trainers scale from: your team's highest level, kept in step whenever the team changes
+  // (it can still be typed in by hand).
+  const teamTop = box.filter((e) => e.state === "party").reduce((top, e) => Math.max(top, e.setup.level), 0);
+  useEffect(() => { if (teamTop > 0) setPlayerLevel(teamTop); }, [teamTop]);
   const [trainerKey, setTrainerKey] = useState("TRAINER_ROXANNE_1");
   const boxRef = useRef(box);
   boxRef.current = box;
@@ -579,7 +583,7 @@ export default function App() {
         others={isPlayer ? [eAlly, pBattler, pAlly] : [pAlly, eBattler, eAlly]} />
 
       <div className="grid">
-        <MonPanel title="Your Pokémon" state={player} doubles={doubles} battler={pBattler}
+        <MonPanel title="Your Pokémon" state={player} doubles={doubles} battler={pBattler} levelCap={playerLevel}
           onSel={(i) => setPlayer((st) => ({ ...st, sel: i }))}
           onChange={(s) => updateSlot("player", pSel, s)}
           onSide={(side) => setPlayer((st) => ({ ...st, side }))} field={field} others={[pAlly, eBattler, eAlly]}
@@ -1010,7 +1014,7 @@ function TrainerLoader({ onLoad, active, fainted, canFaint, onToggleFainted, dif
     <div className="trainer">
       <TrainerSearch value={trainer} onChange={setTrainer} />
       <div className="line">
-        <label className="inline">Your highest level
+        <label className="inline" title="Trainers' levels scale from this. It follows your team's highest level; you can also type it.">Level cap
           <input type="number" min={1} max={100} value={playerLevel} onChange={(e) => setPlayerLevel(clamp(+e.target.value, 1, 100))} />
         </label>
         <label className="inline">Difficulty
@@ -1089,6 +1093,8 @@ function MonPanel(props: {
   /** The other battlers on the field (Cloud Nine / Air Lock). */
   others: (Battler | undefined)[];
   header?: ReactNode;
+  /** Your side: the level cap, for the "Level up to" button. */
+  levelCap?: number;
   /** Menu opened by clicking the selected Pokémon's sprite at the top (opponent: fainted / replacement). */
   spriteMenu?: (slot: number, close: () => void) => ReactNode;
   /** Shown under the Pokémon's details (your saved Pokémon). */
@@ -1136,6 +1142,12 @@ function MonPanel(props: {
         <label className="inline">Level
           <input type="number" min={1} max={100} value={s.level} onChange={(e) => set("level", clamp(+e.target.value, 1, 100))} />
         </label>
+        {props.levelCap !== undefined && s.level !== props.levelCap && (
+          <button className="level-cap-btn" onClick={() => set("level", props.levelCap!)}
+            title="Set it to the level cap (your team's highest level), e.g. to see it at the next fight">
+            {s.level < props.levelCap ? "Level up" : "Set"} to Lv{props.levelCap}
+          </button>
+        )}
       </div>
 
       <table className="stats">
@@ -1158,9 +1170,16 @@ function MonPanel(props: {
               </td>
               <td>
                 {k !== "hp" && (
-                  <select value={s.stages[k]} onChange={(e) => set("stages", { ...s.stages, [k]: Number(e.target.value) })}>
-                    {STAGES.map((v) => <option key={v} value={v}>{v > 0 ? `+${v}` : v === 0 ? "--" : v}</option>)}
-                  </select>
+                  <span className="stage-ctl">
+                    <button className="step" disabled={s.stages[k] <= -6} title="Lower one stage"
+                      onClick={() => set("stages", { ...s.stages, [k]: Math.max(-6, s.stages[k] - 1) })}>−</button>
+                    <select value={s.stages[k]} onChange={(e) => set("stages", { ...s.stages, [k]: Number(e.target.value) })}
+                      className={s.stages[k] > 0 ? "up" : s.stages[k] < 0 ? "down" : ""}>
+                      {STAGES.map((v) => <option key={v} value={v}>{v > 0 ? `+${v}` : v === 0 ? "--" : v}</option>)}
+                    </select>
+                    <button className="step" disabled={s.stages[k] >= 6} title="Raise one stage"
+                      onClick={() => set("stages", { ...s.stages, [k]: Math.min(6, s.stages[k] + 1) })}>+</button>
+                  </span>
                 )}
               </td>
             </tr>

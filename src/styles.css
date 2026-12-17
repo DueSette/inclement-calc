@@ -878,3 +878,10 @@ button.next-mon:hover:not(:disabled) { border-color: var(--accent); }
 /* Draining moves: HP healed */
 .drain { color: var(--good); font-size: 0.85em; font-weight: 600; }
 .drain.ooze { color: var(--foe); }
+
+/* Stat stage +/- */
+.stage-ctl { display: inline-flex; align-items: center; gap: 2px; }
+.stage-ctl .step { padding: 0 6px; min-width: 22px; line-height: 1.4; font-weight: 700; }
+.stage-ctl select.up { color: var(--good); font-weight: 700; }
+.stage-ctl select.down { color: var(--foe); font-weight: 700; }
+.level-cap-btn { font-size: 0.85em; padding: 1px 8px; border-color: var(--accent); color: var(--accent); }
