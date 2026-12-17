@@ -653,3 +653,33 @@ input.hp-flat { width: 3.8em; }
 .next-list { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.25rem; }
 .next-mon { display: flex; flex-direction: column; align-items: center; font-size: 0.9em; }
 .next-mon .sprite { width: 56px; height: 56px; }
+
+/* Item / ability on-off */
+.with-toggle { display: flex; gap: 4px; align-items: center; min-width: 0; }
+.with-toggle select { flex: 1; min-width: 0; }
+.with-toggle.off select { opacity: 0.45; text-decoration: line-through; }
+.seg.onoff { padding: 2px 8px; font-size: 0.8em; background: var(--panel-2); }
+
+/* Fainted opponent Pokémon */
+.party-cell { display: flex; flex-direction: column; gap: 2px; }
+.party-cell .party-chip { width: 100%; }
+.faint-btn { font-size: 0.72em; padding: 0 4px; color: var(--muted); background: var(--panel-2); }
+.party-cell.fainted .party-chip { opacity: 0.5; }
+.party-cell.fainted .party-chip .sprite { filter: grayscale(1); }
+.party-cell.fainted .faint-btn { color: #fff; background: var(--foe); border-color: var(--foe); }
+
+/* Shorter HP bar */
+.hpbar { flex: 0 1 110px; min-width: 60px; }
+
+/* Crit toggle next to each move's damage */
+.crit-btn {
+  font-size: 0.72em;
+  padding: 0 6px;
+  border-radius: 999px;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+  font-variant-numeric: tabular-nums;
+}
+.crit-btn:hover { border-color: var(--border); }
+.crit-btn.on { color: #1a1a1a; background: #f5c542; border-color: #f5c542; font-weight: 700; }

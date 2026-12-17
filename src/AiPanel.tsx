@@ -17,6 +17,8 @@ export interface AiPanelProps {
   doubles: boolean;
   /** The trainer's whole party, and the party index in each opponent slot (-1 = not from the party). */
   enemyParty: Setup[];
+  /** Party indexes that fainted: the AI can't switch to them. */
+  enemyFainted: number[];
   enemyActive: [number, number];
   /** The opponent's Pokémon on the field, as edited on the page (they replace their party slots). */
   enemyOnField: [Setup, Setup];
@@ -57,8 +59,9 @@ function mergeRows(rows: { text: string; p: number }[]) {
 function toScenarioMon(m: Setup): ScenarioMon {
   const hpMax = calcStats(m.species, m.level, m.ivs, m.evs, m.nature).hp;
   return {
-    species: m.species, level: m.level, nature: m.nature, ivs: m.ivs, evs: m.evs, ability: m.ability,
-    item: m.item || null, moves: m.moves.filter(Boolean), hp: Math.max(1, Math.floor((hpMax * m.hpPercent) / 100)),
+    species: m.species, level: m.level, nature: m.nature, ivs: m.ivs, evs: m.evs,
+    ability: m.abilityOff ? "ABILITY_NONE" : m.ability,
+    item: m.itemOff ? null : m.item || null, moves: m.moves.filter(Boolean), hp: Math.max(1, Math.floor((hpMax * m.hpPercent) / 100)),
     status: m.status, stages: m.stages,
   };
 }
@@ -82,6 +85,7 @@ export function AiPanel(props: AiPanelProps) {
   const { scenario, enemyParty } = useMemo(() => {
     // The trainer's party, with the Pokémon on the field as edited on the page.
     const party = props.enemyParty.map(toScenarioMon);
+    for (const i of props.enemyFainted) if (party[i]) party[i] = { ...party[i], hp: 0 };
     const active: number[] = [];
     for (let slot = 0; slot < nSlots; slot++) {
       let idx = props.enemyActive[slot];

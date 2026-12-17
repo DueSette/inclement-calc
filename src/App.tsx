@@ -70,6 +70,11 @@ export interface Setup {
   stages: Record<(typeof STAGE_STATS)[number], number>;
   moves: string[];
   focusEnergy: boolean;
+  /** Item used up / knocked off, ability suppressed (Gastro Acid, Neutralizing Gas...): kept but not counted. */
+  itemOff?: boolean;
+  abilityOff?: boolean;
+  /** Per move slot: count it as a critical hit. */
+  crits?: boolean[];
   /** End-of-turn damage only. Optional so older saved setups still load. */
   leechSeeded?: boolean;
   cursed?: boolean;
@@ -132,8 +137,8 @@ function toBattler(s: Setup): Battler {
     level: s.level,
     stats,
     hp: Math.max(1, Math.floor((stats.hp * s.hpPercent) / 100)),
-    ability: s.ability,
-    item: s.item || null,
+    ability: s.abilityOff ? "ABILITY_NONE" : s.ability,
+    item: s.itemOff ? null : s.item || null,
     status: s.status,
     stages: s.stages,
     ivs: s.ivs,
@@ -160,6 +165,8 @@ interface EnemyTrainer {
   party: Setup[];
   /** Party index in each slot (-1 = not from this trainer's party). */
   active: [number, number];
+  /** Party indexes marked as fainted: the AI won't switch to them. */
+  fainted?: number[];
 }
 
 type Ctx = Partial<MoveContext>;
@@ -313,7 +320,12 @@ export default function App() {
 
   const playerBattle: Battle = { field, attacker: pBattler, defender: eBattler, attackerSide: player.side, defenderSide: enemy.side, attackerAlly: pAlly, defenderAlly: eAlly };
   const enemyBattle: Battle = { field, attacker: eBattler, defender: pBattler, attackerSide: enemy.side, defenderSide: player.side, attackerAlly: eAlly, defenderAlly: pAlly };
-  const resultsOf = (battle: Battle, s: Setup) => s.moves.map((m) => (m ? calculateDamage(battle, m, ctxOf(s)) : null));
+  const resultsOf = (battle: Battle, s: Setup) =>
+    s.moves.map((m, i) => (m ? calculateDamage(battle, m, { ...ctxOf(s), isCrit: !!s.crits?.[i] }) : null));
+  const toggleCrit = (which: "player" | "enemy", s: Setup, i: number) => {
+    const crits = [0, 1, 2, 3].map((j) => (j === i ? !s.crits?.[j] : !!s.crits?.[j]));
+    updateSlot(which, which === "player" ? pSel : eSel, { ...s, crits });
+  };
   const pResults = resultsOf(playerBattle, pMon);
   const eResults = resultsOf(enemyBattle, eMon);
 
@@ -379,9 +391,11 @@ export default function App() {
       const active: [number, number] = et && et.trainer === trainer ? [et.active[0], et.active[1]] : [-1, -1];
       active[slot] = index;
       if (active[1 - slot] === index) active[1 - slot] = -1;
-      return { trainer, party, active };
+      return { trainer, party, active, fainted: et && et.trainer === trainer ? et.fainted : [] };
     });
   };
+  const toggleFainted = (i: number) =>
+    setEnemyTrainer((et) => et && { ...et, fainted: et.fainted?.includes(i) ? et.fainted.filter((x) => x !== i) : [...(et.fainted ?? []), i] });
 
   const isPlayer = selected.side === "player";
   const selSetup = isPlayer ? pMon : eMon;
@@ -396,15 +410,16 @@ export default function App() {
       </header>
 
       <section className="movebar">
-        <MoveButtons setup={pMon} results={pResults} defender={eBattler} align="left"
+        <MoveButtons setup={pMon} results={pResults} defender={eBattler} align="left" onCrit={(i) => toggleCrit("player", pMon, i)}
           selected={isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "player", index: i })} />
-        <MoveButtons setup={eMon} results={eResults} defender={pBattler} align="right"
+        <MoveButtons setup={eMon} results={eResults} defender={pBattler} align="right" onCrit={(i) => toggleCrit("enemy", eMon, i)}
           selected={!isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "enemy", index: i })} />
       </section>
 
       <MainResult attacker={selSetup} defenderSetup={isPlayer ? eMon : pMon} index={selIndex}
         result={selIndex >= 0 ? (isPlayer ? pResults : eResults)[selIndex] : null}
-        defender={isPlayer ? eBattler : pBattler} battle={isPlayer ? playerBattle : enemyBattle} ctx={ctxOf(selSetup)}
+        defender={isPlayer ? eBattler : pBattler} battle={isPlayer ? playerBattle : enemyBattle}
+        ctx={{ ...ctxOf(selSetup), isCrit: !!selSetup.crits?.[selIndex] }}
         others={isPlayer ? [eAlly, pBattler, pAlly] : [pAlly, eBattler, eAlly]} />
 
       <div className="grid">
@@ -422,7 +437,7 @@ export default function App() {
             rooms={rooms} setRooms={setRooms} />
           {enemyTrainer ? (
             <AiPanel trainer={enemyTrainer.trainer} doubles={doubles}
-              enemyParty={enemyTrainer.party} enemyActive={enemyTrainer.active}
+              enemyParty={enemyTrainer.party} enemyActive={enemyTrainer.active} enemyFainted={enemyTrainer.fainted ?? []}
               enemyOnField={enemy.slots} aiSlot={eSel} onAiSlot={(i) => setEnemy((st) => ({ ...st, sel: i }))}
               players={player.slots} bench={bench} weather={weather} weatherSource={weatherSource} terrain={terrain}
               trickRoom={rooms.trickRoom} gravity={rooms.gravity}
@@ -439,7 +454,9 @@ export default function App() {
           onSel={(i) => setEnemy((st) => ({ ...st, sel: i }))}
           onChange={(s) => updateSlot("enemy", eSel, s)}
           onSide={(side) => setEnemy((st) => ({ ...st, side }))} field={field} others={[eAlly, pBattler, pAlly]}
-          header={<TrainerLoader onLoad={loadTrainerMon} difficulty={difficulty} setDifficulty={setDifficulty}
+          header={<TrainerLoader onLoad={loadTrainerMon}
+            canFaint={enemyTrainer?.trainer === trainerKey} fainted={enemyTrainer?.trainer === trainerKey ? enemyTrainer.fainted ?? [] : []}
+            onToggleFainted={toggleFainted} difficulty={difficulty} setDifficulty={setDifficulty}
             trainerEvs={trainerEvs} setTrainerEvs={setTrainerEvs}
             playerLevel={playerLevel} setPlayerLevel={setPlayerLevel} trainer={trainerKey} setTrainer={setTrainerKey} />} />
       </div>
@@ -461,6 +478,8 @@ function rangeText(r: DamageResult | null, defender: Battler): string {
   return lo === hi ? `${pctOf(lo, max)}%` : `${pctOf(lo, max)} – ${pctOf(hi, max)}%`;
 }
 
+const critPct = (c: number) => (c >= 1 ? "100%" : c >= 0.1 ? `${Math.round(c * 100)}%` : `${(c * 100).toFixed(1)}%`);
+
 /** A type name in its colour. */
 function TypeTag({ type }: { type: string }) {
   return <span className={`type t-${type.toLowerCase()}`}>{type}</span>;
@@ -476,6 +495,7 @@ function MoveButtons(props: {
   align: "left" | "right";
   selected: number;
   onPick: (i: number) => void;
+  onCrit: (i: number) => void;
 }) {
   return (
     <div className={`moves ${props.align}`}>
@@ -487,6 +507,12 @@ function MoveButtons(props: {
             {m ? moves[m].name : "(No Move)"}
           </button>
           <span className="move-dmg">{m ? rangeText(props.results[i], props.defender) : "—"}</span>
+          {m && props.results[i] && !props.results[i]!.fixed && props.results[i]!.rolls.length > 0 && (
+            <button className={`crit-btn${props.setup.crits?.[i] ? " on" : ""}`} onClick={() => props.onCrit(i)}
+              title={props.setup.crits?.[i] ? "Counted as a critical hit: click for a normal hit" : "Count it as a critical hit"}>
+              crit {critPct(props.results[i]!.critChance)}
+            </button>
+          )}
         </div>
       ))}
     </div>
@@ -565,10 +591,13 @@ function MainResult(props: {
       ko = k && (res.parts.length ? k : { ...k, text: `${k.text} after ${what}` });
     }
   }
-  const crit = r.fixed ? null : calculateDamage(props.battle, move, { ...props.ctx, isCrit: true });
+  // The other case: the normal hit when this one is a crit, and the crit otherwise.
+  const isCrit = !!props.ctx.isCrit;
+  const other = r.fixed ? null : calculateDamage(props.battle, move, { ...props.ctx, isCrit: !isCrit });
   const extras = [
+    isCrit && "critical hit",
     r.hits && `${r.hits.map((h) => h.count).join("/")} hits${r.hits.length > 1 ? ` (${r.hits.map((h) => `${Math.round(h.chance * 100)}%`).join("/")})` : ""}, damage per hit`,
-    crit && crit.rolls.length > 0 && `crit ${crit.rolls[0]}–${crit.rolls[crit.rolls.length - 1]} (${(r.critChance * 100).toFixed(1)}% chance)`,
+    other && other.rolls.length > 0 && `${isCrit ? "no crit" : "crit"} ${other.rolls[0]}–${other.rolls[other.rolls.length - 1]} (${(r.critChance * 100).toFixed(1)}% crit chance)`,
     `${r.moveType}${r.fixed ? "" : `, ×${r.effectiveness}`}`,
     r.note,
   ].filter(Boolean);
@@ -636,8 +665,12 @@ function FieldPanel(p: {
 
 // ---------- Trainer loader (opponent panel) ----------
 
-function TrainerLoader({ onLoad, difficulty, setDifficulty, trainerEvs, setTrainerEvs, playerLevel, setPlayerLevel, trainer, setTrainer }: {
+function TrainerLoader({ onLoad, fainted, canFaint, onToggleFainted, difficulty, setDifficulty, trainerEvs, setTrainerEvs, playerLevel, setPlayerLevel, trainer, setTrainer }: {
   onLoad: (trainer: string, party: Setup[], index: number, isDouble: boolean) => void;
+  /** Fainted party indexes (when this trainer is the one loaded). */
+  fainted: number[];
+  canFaint: boolean;
+  onToggleFainted: (i: number) => void;
   difficulty: string;
   setDifficulty: (d: string) => void;
   trainerEvs: boolean;
@@ -669,14 +702,22 @@ function TrainerLoader({ onLoad, difficulty, setDifficulty, trainerEvs, setTrain
       </div>
       <div className="chips">
         {t.party.map((mon, i) => (
-          <button key={i} className="chip party-chip" onClick={() => {
-            const party = t.party.map((m) => fromTrainerMon(m, playerLevel, trainerEvs, t.party));
-            onLoad(trainer, party, i, t.double);
-          }}>
-            <Sprite key={mon.species} species={mon.species} />
-            <span>{speciesLabel(mon.species)}</span>
-            <span className="muted small">Lv{trainerMonLevel(mon, playerLevel)}</span>
-          </button>
+          <div key={i} className={`party-cell${fainted.includes(i) ? " fainted" : ""}`}>
+            <button className="chip party-chip" onClick={() => {
+              const party = t.party.map((m) => fromTrainerMon(m, playerLevel, trainerEvs, t.party));
+              onLoad(trainer, party, i, t.double);
+            }}>
+              <Sprite key={mon.species} species={mon.species} />
+              <span>{speciesLabel(mon.species)}</span>
+              <span className="muted small">Lv{trainerMonLevel(mon, playerLevel)}</span>
+            </button>
+            {canFaint && (
+              <button className="faint-btn" onClick={() => onToggleFainted(i)}
+                title={fainted.includes(i) ? "Fainted: click to bring it back" : "Mark as fainted (the AI won't switch to it)"}>
+                {fainted.includes(i) ? "Fainted" : "KO"}
+              </button>
+            )}
+          </div>
         ))}
       </div>
     </div>
@@ -769,16 +810,24 @@ function MonPanel(props: {
           </select>
         </label>
         <label>Ability
-          <select value={s.ability} onChange={(e) => set("ability", e.target.value)}>
-            {[...slotAbilities.map((a) => ({ value: a, label: abilities[a].name })), ...abilityOptions.filter((o) => !slotAbilities.includes(o.value))]
-              .map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
+          <span className={`with-toggle${s.abilityOff ? " off" : ""}`}>
+            <select value={s.ability} onChange={(e) => set("ability", e.target.value)}>
+              {[...slotAbilities.map((a) => ({ value: a, label: abilities[a].name })), ...abilityOptions.filter((o) => !slotAbilities.includes(o.value))]
+                .map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+            <button className={`seg onoff ${s.abilityOff ? "" : "on"}`} title="Turn the ability off (Gastro Acid, Neutralizing Gas...)"
+              onClick={(e) => { e.preventDefault(); set("abilityOff", !s.abilityOff); }}>{s.abilityOff ? "Off" : "On"}</button>
+          </span>
         </label>
         <label>Item
-          <select value={s.item} onChange={(e) => set("item", e.target.value)}>
-            <option value="">(none)</option>
-            {itemOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
+          <span className={`with-toggle${s.itemOff ? " off" : ""}`}>
+            <select value={s.item} onChange={(e) => set("item", e.target.value)}>
+              <option value="">(none)</option>
+              {itemOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+            <button className={`seg onoff ${s.itemOff ? "" : "on"}`} disabled={!s.item} title="Turn the item off (used up, knocked off...)"
+              onClick={(e) => { e.preventDefault(); set("itemOff", !s.itemOff); }}>{s.itemOff ? "Off" : "On"}</button>
+          </span>
         </label>
         <label>Status
           <select value={s.status} onChange={(e) => set("status", e.target.value as Status)}>
