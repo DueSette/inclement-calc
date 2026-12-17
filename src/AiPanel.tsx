@@ -99,6 +99,12 @@ export function AiPanel(props: AiPanelProps) {
     }
     const lastMoves = ["MOVE_NONE", "MOVE_NONE", "MOVE_NONE", "MOVE_NONE"];
     knowledge.forEach((k, i) => k.lastMove && (lastMoves[i * 2] = k.lastMove));
+    // Encore: battler ids 0/2 are the player's slots, 1/3 the AI's. An Encored Pokémon last used that move.
+    const encored = ["", "", "", ""];
+    const enc = (m: Setup) => (m.encore && m.moves.includes(m.encore) ? m.encore : "");
+    playerSlots.forEach((p, i) => (encored[i * 2] = enc(p)));
+    for (let slot = 0; slot < nSlots; slot++) encored[slot * 2 + 1] = enc(props.enemyOnField[slot]);
+    encored.forEach((m, b) => m && lastMoves[b] === "MOVE_NONE" && (lastMoves[b] = m));
     const sc: Scenario = {
       doubles: props.doubles,
       player: { party: [...playerSlots, ...(props.bench ?? [])].slice(0, 6).map(toScenarioMon), active: playerSlots.map((_, i) => i), side: props.playerSide },
@@ -107,6 +113,7 @@ export function AiPanel(props: AiPanelProps) {
       trickRoom: props.trickRoom, gravity: props.gravity,
       knowledge: knowledge.map((k) => ({ abilityKnown: k.abilityKnown, itemKnown: k.itemKnown, seenMoves: k.seen })),
       lastMoves,
+      encored,
       turnsOut: firstTurn ? [0, 0, 0, 0] : [1, 1, 1, 1],
       battleTurn: firstTurn ? 0 : 1,
     };

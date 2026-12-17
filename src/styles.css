@@ -819,3 +819,7 @@ input.hp-flat { width: 3.8em; }
 }
 .hz { height: 26px; image-rendering: pixelated; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.6)); }
 .hz-web { height: 30px; }
+
+/* Encore: moves it can't pick */
+.move-row.locked { opacity: 0.4; }
+.move-row.locked .move-btn { text-decoration: line-through; }

@@ -89,3 +89,14 @@ test("after a faint: the AI names a replacement from the rest of the party", asy
   last.enemy.party.forEach((m, i) => i !== 0 && (m.hp = 0));
   assert.deepEqual(predictReplacement(() => buildState(last), 1, NO_TIME_LIMIT), []);
 });
+
+test("Encore: an Encored AI Pokémon only uses the move it is locked into", () => {
+  const sc = scenario(mon("SPECIES_MARSHTOMP", 15, "ABILITY_TORRENT", ["MOVE_WATER_GUN", "MOVE_MUD_SHOT"]), "TRAINER_ROXANNE_1", 15);
+  const ai = sc.enemy.party[sc.enemy.active[0]];
+  const locked = ai.moves[0]; // Rock Tomb (locked into Rest at full HP, it always switches out instead)
+  const r = predictTurn(() => buildState({ ...sc, encored: ["", locked, "", ""] }), 1, NO_TIME_LIMIT);
+  const picked = r.choices.filter((c) => c.choice.kind === "move" && c.p > 0);
+  assert.ok(picked.length > 0);
+  // It may also switch out (Encored: 50%), but never picks another move.
+  for (const c of picked) assert.equal(c.choice.kind === "move" && c.choice.move, locked);
+});

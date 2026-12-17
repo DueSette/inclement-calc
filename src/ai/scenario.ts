@@ -51,6 +51,8 @@ export interface Scenario {
   knowledge: { abilityKnown: boolean; itemKnown: boolean; seenMoves: string[] }[];
   /** Last move each battler on the field used (battler ids 0-3), "MOVE_NONE" if none. */
   lastMoves?: string[];
+  /** Move each battler (ids 0-3) is locked into by Encore, "" if none. */
+  encored?: string[];
   /** Turns each battler has been on the field (0 = just came in this turn). */
   turnsOut?: number[];
   battleTurn?: number;
@@ -207,6 +209,13 @@ export function buildState(sc: Scenario): BattleState {
   const disableStructs = [0, 1, 2, 3].map((b) => {
     const d = emptyDisable();
     d.isFirstTurn = turnsOut[b] === 0 ? 2 : 0;
+    const enc = sc.encored?.[b];
+    if (enc) {
+      const side = b % 2 === 0 ? sc.player : sc.enemy;
+      const mon = side.party[side.active[b >> 1]];
+      const pos = mon ? mon.moves.indexOf(enc) : -1;
+      if (pos >= 0) { d.encoredMove = enc; d.encoredMovePos = pos; d.encoreTimer = 3; }
+    }
     return d;
   });
 

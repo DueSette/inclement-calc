@@ -78,6 +78,8 @@ export interface Setup {
   baseAbility?: string;
   /** Per move slot: count it as a critical hit. */
   crits?: boolean[];
+  /** Move it is locked into by Encore (the AI uses this; other moves show as locked). */
+  encore?: string;
   /** End-of-turn damage only. Optional so older saved setups still load. */
   leechSeeded?: boolean;
   cursed?: boolean;
@@ -576,7 +578,8 @@ function MoveButtons(props: {
         {speciesLabel(props.setup.species)} <span className="order-badge" title="For moves of the same priority">{props.order.text}</span>
       </div>
       {props.setup.moves.map((m, i) => (
-        <div key={i} className="move-row">
+        <div key={i} className={`move-row${m && props.setup.encore && props.setup.moves.includes(props.setup.encore) && m !== props.setup.encore ? " locked" : ""}`}
+          title={m && props.setup.encore && props.setup.moves.includes(props.setup.encore) && m !== props.setup.encore ? "Can't be used: Encored" : undefined}>
           <button className={`seg move-btn ${props.selected === i ? "on" : ""}`} disabled={!m} onClick={() => props.onPick(i)}
             style={m ? ({ "--type": `var(--t-${moves[m].type.toLowerCase()})` } as CSSProperties) : undefined}>
             {m ? moves[m].name : "(No Move)"}
@@ -957,6 +960,12 @@ function MonPanel(props: {
         <label>Status
           <select value={s.status} onChange={(e) => set("status", e.target.value as Status)}>
             {(Object.keys(STATUS_LABEL) as Status[]).map((v) => <option key={v} value={v}>{STATUS_LABEL[v]}</option>)}
+          </select>
+        </label>
+        <label title="Locked into one move by Encore">Encored
+          <select value={s.encore && s.moves.includes(s.encore) ? s.encore : ""} onChange={(e) => set("encore", e.target.value || undefined)}>
+            <option value="">No</option>
+            {s.moves.filter(Boolean).map((m) => <option key={m} value={m}>Into {moves[m].name}</option>)}
           </select>
         </label>
       </div>

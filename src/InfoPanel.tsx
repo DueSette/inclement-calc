@@ -56,6 +56,8 @@ function InfoContent() {
           <li><b>Trainer EVs</b>: trainer Pokémon get the EVs of their preset spread. Inclement leaves them out on Normal
             difficulty, so picking Normal turns this off; you can flip it. <b>Your highest level</b>: most trainers' levels
             follow it.</li>
+          <li><b>Encored</b>: pick the move it's locked into. Its other moves are struck through, the AI only picks
+            that move (or switches: see below), and it won't try Encore on a Pokémon that's already Encored.</li>
           <li><b>KO</b> under an opponent's Pokémon: marks it fainted, so the AI won't switch to it or send it in.</li>
           <li><b>Saved Pokémon</b> (Team / Box / Graveyard): click one to put it on the field; edits save back. Your team
             (not the graveyard) is what the AI sees as your party. Fill it by reading your save file, a Showdown export or
