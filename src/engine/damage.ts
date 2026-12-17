@@ -1140,3 +1140,17 @@ export function speedStat(
   if (b.status === "par" && ability !== "ABILITY_QUICK_FEET") speed = div(speed, 2);
   return speed;
 }
+
+/**
+ * A battler's Speed in battle (GetBattlerTotalSpeedStat): weather abilities, Quick Feet, stat stages, items,
+ * Tailwind, paralysis. `others` are the other battlers on the field (Cloud Nine / Air Lock).
+ */
+export function battleSpeed(b: Battler, side: { tailwind?: boolean }, field: Battle["field"], others: (Battler | undefined)[]): number {
+  const all = [b, ...others].filter((x): x is Battler => !!x);
+  const weatherHasEffect = !all.some((x) => x.ability === "ABILITY_CLOUD_NINE" || x.ability === "ABILITY_AIR_LOCK");
+  const hold = b.embargo || field.magicRoom || b.ability === "ABILITY_KLUTZ" ? "HOLD_EFFECT_NONE"
+    : (b.item && items[b.item]?.holdEffect) || "HOLD_EFFECT_NONE";
+  const w = field.weather;
+  return speedStat(b, side, b.ability, hold, weatherHasEffect,
+    { rainAny: w === "rain", sunAny: w === "sun", sandAny: w === "sand", hailAny: w === "hail" }, field.terrain);
+}

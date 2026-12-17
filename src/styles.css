@@ -683,3 +683,17 @@ input.hp-flat { width: 3.8em; }
 }
 .crit-btn:hover { border-color: var(--border); }
 .crit-btn.on { color: #1a1a1a; background: #f5c542; border-color: #f5c542; font-weight: 700; }
+
+/* Turn order */
+.order-badge {
+  font-size: 0.72em;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 999px;
+  margin: 0 0.4rem;
+  vertical-align: middle;
+}
+.order-first .order-badge { background: var(--good); color: #0d2b1a; }
+.order-second .order-badge { background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); }
+.order-tie .order-badge { background: #f5c542; color: #1a1a1a; }
+.speed-now { color: #f5c542; font-weight: 700; }

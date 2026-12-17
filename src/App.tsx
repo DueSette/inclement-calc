@@ -10,7 +10,7 @@ import {
   type Stats,
   type TrainerMon,
 } from "./data/inclement.ts";
-import { calculateDamage, type DamageResult } from "./engine/damage.ts";
+import { battleSpeed, calculateDamage, type DamageResult } from "./engine/damage.ts";
 import { koSummary, listText } from "./engine/ko.ts";
 import { entryHazardDamage } from "./engine/hazards.ts";
 import { endOfTurn } from "./engine/residual.ts";
@@ -326,6 +326,14 @@ export default function App() {
     const crits = [0, 1, 2, 3].map((j) => (j === i ? !s.crits?.[j] : !!s.crits?.[j]));
     updateSlot(which, which === "player" ? pSel : eSel, { ...s, crits });
   };
+  // Who moves first (same priority): the faster one, or the slower one under Trick Room; a tie is a coin flip.
+  const pSpeed = battleSpeed(pBattler, player.side, field, [pAlly, eBattler, eAlly]);
+  const eSpeed = battleSpeed(eBattler, enemy.side, field, [eAlly, pBattler, pAlly]);
+  const order: "player" | "enemy" | "tie" = pSpeed === eSpeed ? "tie" : (pSpeed > eSpeed) !== !!rooms.trickRoom ? "player" : "enemy";
+  const firstBadge = (side: "player" | "enemy") =>
+    order === "tie" ? { cls: "tie", text: `Speed tie (${pSpeed}): 50/50` }
+      : order === side ? { cls: "first", text: `Moves first · ${side === "player" ? pSpeed : eSpeed} vs ${side === "player" ? eSpeed : pSpeed}${rooms.trickRoom ? " (Trick Room)" : ""}` }
+      : { cls: "second", text: `Moves second · ${side === "player" ? pSpeed : eSpeed}` };
   const pResults = resultsOf(playerBattle, pMon);
   const eResults = resultsOf(enemyBattle, eMon);
 
@@ -410,9 +418,9 @@ export default function App() {
       </header>
 
       <section className="movebar">
-        <MoveButtons setup={pMon} results={pResults} defender={eBattler} align="left" onCrit={(i) => toggleCrit("player", pMon, i)}
+        <MoveButtons setup={pMon} results={pResults} defender={eBattler} align="left" order={firstBadge("player")} onCrit={(i) => toggleCrit("player", pMon, i)}
           selected={isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "player", index: i })} />
-        <MoveButtons setup={eMon} results={eResults} defender={pBattler} align="right" onCrit={(i) => toggleCrit("enemy", eMon, i)}
+        <MoveButtons setup={eMon} results={eResults} defender={pBattler} align="right" order={firstBadge("enemy")} onCrit={(i) => toggleCrit("enemy", eMon, i)}
           selected={!isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "enemy", index: i })} />
       </section>
 
@@ -496,10 +504,13 @@ function MoveButtons(props: {
   selected: number;
   onPick: (i: number) => void;
   onCrit: (i: number) => void;
+  order: { cls: string; text: string };
 }) {
   return (
     <div className={`moves ${props.align}`}>
-      <div className="moves-title">{speciesLabel(props.setup.species)}</div>
+      <div className={`moves-title order-${props.order.cls}`}>
+        {speciesLabel(props.setup.species)} <span className="order-badge" title="For moves of the same priority">{props.order.text}</span>
+      </div>
       {props.setup.moves.map((m, i) => (
         <div key={i} className="move-row">
           <button className={`seg move-btn ${props.selected === i ? "on" : ""}`} disabled={!m} onClick={() => props.onPick(i)}
@@ -750,6 +761,7 @@ function MonPanel(props: {
   const hazard = entryHazardDamage(battler, side, props.field);
   const residual = endOfTurn(battler, props.field, props.others);
   const firstTurn = residual.steps(1);
+  const speedNow = battleSpeed(battler, side, props.field, props.others);
   const sp = species[s.species];
   const slotAbilities = [...new Set(sp.abilities.filter((a): a is string => !!a))];
   return (
@@ -790,7 +802,11 @@ function MonPanel(props: {
                 onChange={(e) => set("ivs", { ...s.ivs, [k]: clamp(+e.target.value, 0, 31) })} /></td>
               <td><input type="number" min={0} max={255} value={s.evs[k]}
                 onChange={(e) => set("evs", { ...s.evs, [k]: clamp(+e.target.value, 0, 255) })} /></td>
-              <td className="stat">{battler.stats[k]}</td>
+              <td className="stat">
+                {k === "spe" && speedNow !== battler.stats.spe
+                  ? <span title="Speed in battle: ability, weather, boosts, item, Tailwind, paralysis">{battler.stats.spe}<span className="speed-now"> → {speedNow}</span></span>
+                  : battler.stats[k]}
+              </td>
               <td>
                 {k !== "hp" && (
                   <select value={s.stages[k]} onChange={(e) => set("stages", { ...s.stages, [k]: Number(e.target.value) })}>
