@@ -874,3 +874,7 @@ button.next-mon:hover:not(:disabled) { border-color: var(--accent); }
 .field-sprite-wrap { position: relative; display: inline-flex; }
 .field-sprite.has-menu:not(:disabled) { cursor: pointer; }
 .field-sprite.has-menu:hover .sprite { filter: drop-shadow(0 0 4px var(--foe)); }
+
+/* Draining moves: HP healed */
+.drain { color: var(--good); font-size: 0.85em; font-weight: 600; }
+.drain.ooze { color: var(--foe); }

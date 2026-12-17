@@ -316,3 +316,13 @@ test("KO summary with end-of-turn damage: sand turns a 2HKO into an OHKO, Leftov
   const lefties = endOfTurn({ ...d, item: "ITEM_LEFTOVERS" }, { weather: "none", weatherSource: "move", terrain: "none" }, []);
   assert.equal(koSummary(r, { ...d, item: "ITEM_LEFTOVERS" }, lefties)!.text, "50% to OHKO, else 2HKO after Leftovers recovery");
 });
+
+test("end of turn: Leech Seed heals the seeder (Big Root ×1.5), Liquid Ooze hurts; Ingrain and Aqua Ring heal 1/16", async () => {
+  const { endOfTurn } = await import("./residual.ts");
+  const f: Field = { weather: "none", weatherSource: "move", terrain: "none" };
+  const b: Battler = { species: "SPECIES_VENUSAUR", level: 50, stats: { hp: 160, atk: 1, def: 1, spa: 1, spd: 1, spe: 1 }, hp: 100, ability: "ABILITY_NONE", item: null, status: "none" };
+  assert.deepEqual(endOfTurn({ ...b, leechFrom: { hp: 20, liquidOoze: false } }, f, []).steps(1), [-20]);
+  assert.deepEqual(endOfTurn({ ...b, item: "ITEM_BIG_ROOT", leechFrom: { hp: 20, liquidOoze: false } }, f, []).steps(1), [-30]);
+  assert.deepEqual(endOfTurn({ ...b, leechFrom: { hp: 20, liquidOoze: true } }, f, []).steps(1), [20]);
+  assert.deepEqual(endOfTurn({ ...b, rooted: true, aquaRing: true }, f, []).steps(1), [-10, -10]);
+});

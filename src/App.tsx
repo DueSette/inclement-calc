@@ -131,6 +131,8 @@ export interface Setup {
   encore?: string;
   /** End-of-turn damage only. Optional so older saved setups still load. */
   leechSeeded?: boolean;
+  ingrain?: boolean;
+  aquaRing?: boolean;
   cursed?: boolean;
   /** Counter, Mirror Coat, Metal Burst, Bide: damage this Pokémon took. */
   damageTaken: number;
@@ -198,8 +200,35 @@ function toBattler(s: Setup): Battler {
     ivs: s.ivs,
     focusEnergy: s.focusEnergy,
     leechSeeded: s.leechSeeded,
+    rooted: s.ingrain,
+    aquaRing: s.aquaRing,
     cursed: s.cursed,
   };
+}
+
+/** What a seeded Pokémon's Leech Seed gives the one that seeded it (none when it has Magic Guard or isn't seeded). */
+function seedFrom(seeded: Setup): Battler["leechFrom"] {
+  if (!seeded.leechSeeded) return undefined;
+  const b = toBattler(seeded);
+  if (b.ability === "ABILITY_MAGIC_GUARD") return undefined;
+  return { hp: Math.max(1, Math.floor(b.stats.hp / 8)), liquidOoze: b.ability === "ABILITY_LIQUID_OOZE" };
+}
+
+/** HP a draining move gives back (Cmd_setdrainedhp: argument % of the HP dealt, else half; Big Root ×1.5).
+ * Returns [min, max] healed, negative with Liquid Ooze, or null for other moves. */
+function drainOf(move: string, r: DamageResult | null, attacker: Battler, defender: Battler): [number, number] | null {
+  const m = moves[move];
+  if (!r || !r.rolls.length || (m.effect !== "EFFECT_ABSORB" && m.effect !== "EFFECT_DREAM_EATER")) return null;
+  const bigRoot = attacker.item && !attacker.embargo && items[attacker.item]?.holdEffect === "HOLD_EFFECT_BIG_ROOT";
+  const heal = (dmg: number) => {
+    const dealt = Math.min(dmg, defender.hp);
+    const pct = typeof m.argument === "number" ? m.argument : 0;
+    let h = Math.max(1, pct ? Math.floor((dealt * pct) / 100) : Math.floor(dealt / 2));
+    if (bigRoot) h = Math.floor((h * 3) / 2);
+    return Math.max(1, h);
+  };
+  const sign = defender.ability === "ABILITY_LIQUID_OOZE" ? -1 : 1;
+  return [sign * heal(r.rolls[0]), sign * heal(r.rolls[r.rolls.length - 1])];
 }
 
 // ---------- A side: two slots (B only in doubles) and its field conditions ----------
@@ -366,8 +395,9 @@ export default function App() {
   const eSel = doubles ? enemy.sel : 0;
   const pMon = player.slots[pSel];
   const eMon = enemy.slots[eSel];
-  const pBattler = useMemo(() => toBattler(pMon), [pMon]);
-  const eBattler = useMemo(() => toBattler(eMon), [eMon]);
+  // Leech Seed: the seeded Pokémon feeds the one facing it (in doubles we assume the selected one seeded it).
+  const pBattler = useMemo(() => ({ ...toBattler(pMon), leechFrom: seedFrom(eMon) }), [pMon, eMon]);
+  const eBattler = useMemo(() => ({ ...toBattler(eMon), leechFrom: seedFrom(pMon) }), [pMon, eMon]);
   // In doubles the other slot of each side is the partner (Friend Guard, Battery, Helping Hand-style boosts...).
   const pAlly = useMemo(() => (doubles ? toBattler(player.slots[1 - pSel]) : undefined), [doubles, player.slots, pSel]);
   const eAlly = useMemo(() => (doubles ? toBattler(enemy.slots[1 - eSel]) : undefined), [doubles, enemy.slots, eSel]);
@@ -526,9 +556,9 @@ export default function App() {
       </header>
 
       <section className="movebar">
-        <MoveButtons setup={pMon} results={pResults} alts={pAlts} defender={eBattler} align="left" order={firstBadge("player")} onCrit={(i) => toggleCrit("player", pMon, i)}
+        <MoveButtons setup={pMon} results={pResults} alts={pAlts} attacker={pBattler} defender={eBattler} align="left" order={firstBadge("player")} onCrit={(i) => toggleCrit("player", pMon, i)}
           selected={isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "player", index: i })} />
-        <MoveButtons setup={eMon} results={eResults} alts={eAlts} defender={pBattler} align="right" order={firstBadge("enemy")} onCrit={(i) => toggleCrit("enemy", eMon, i)}
+        <MoveButtons setup={eMon} results={eResults} alts={eAlts} attacker={eBattler} defender={pBattler} align="right" order={firstBadge("enemy")} onCrit={(i) => toggleCrit("enemy", eMon, i)}
           selected={!isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "enemy", index: i })} />
       </section>
       {doubles && (
@@ -674,6 +704,7 @@ function MoveButtons(props: {
   setup: Setup;
   results: (DamageResult | null)[];
   alts: (AltResult | null)[];
+  attacker: Battler;
   defender: Battler;
   align: "left" | "right";
   selected: number;
@@ -695,6 +726,19 @@ function MoveButtons(props: {
           </button>
           <span className="move-dmg">
             {m ? rangeText(props.results[i], props.defender) : "—"}
+            {m && (() => {
+              const d = drainOf(m, props.results[i], props.attacker, props.defender);
+              if (!d) return null;
+              const max = props.attacker.stats.hp;
+              const txt = (x: number) => `${pctOf(Math.abs(x), max)}`;
+              const range = d[0] === d[1] ? `${txt(d[0])}%` : `${txt(d[0])}–${txt(d[1])}%`;
+              return (
+                <span className={`drain${d[0] < 0 ? " ooze" : ""}`}
+                  title={`${d[0] < 0 ? "Liquid Ooze: loses" : "Heals"} ${Math.abs(d[0])}–${Math.abs(d[1])} HP of ${max} (capped by the target's HP left)`}>
+                  {" "}{d[0] < 0 ? "loses" : "heals"} {range}
+                </span>
+              );
+            })()}
             {props.alts[i] && (
               <span className={`alt-dmg${props.alts[i]!.likely ? " likely" : ""}`}
                 title={`${rangeText(props.alts[i]!.result, props.defender)} ${props.alts[i]!.tell}${props.alts[i]!.likely ? " (it does, with the current Speeds)" : ""}`}>
@@ -1219,11 +1263,19 @@ function MonPanel(props: {
         <Toggle label="Lucky Chant" value={!!side.luckyChant} onChange={(v) => sideSet("luckyChant", v)} />
       </div>
 
+      <div className="toggles">
+        <span className="muted small">Draining</span>
+        <span title="Seeded: loses 1/8 of its max HP each turn, which heals the Pokémon facing it">
+          <Toggle label="Leech Seeded" value={!!s.leechSeeded} onChange={(v) => set("leechSeeded", v)} />
+        </span>
+        <Toggle label="Ingrain" value={!!s.ingrain} onChange={(v) => set("ingrain", v)} />
+        <Toggle label="Aqua Ring" value={!!s.aquaRing} onChange={(v) => set("aquaRing", v)} />
+      </div>
+
       <details className="extras">
         <summary>Other conditions</summary>
         <div className="toggles">
           <Toggle label="Focus Energy" value={s.focusEnergy} onChange={(v) => set("focusEnergy", v)} />
-          <Toggle label="Leech Seed" value={!!s.leechSeeded} onChange={(v) => set("leechSeeded", v)} />
           <Toggle label="Cursed" value={!!s.cursed} onChange={(v) => set("cursed", v)} />
         </div>
         <label className="inline">Damage taken (Counter, Metal Burst, Bide)

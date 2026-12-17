@@ -57,6 +57,9 @@ export interface Battler {
   focusEnergy?: boolean; // STATUS2_FOCUS_ENERGY
   laserFocus?: boolean; // STATUS3_LASER_FOCUS
   leechSeeded?: boolean; // STATUS3_LEECHSEED (end-of-turn damage only)
+  /** HP its Leech Seed drains from a seeded foe each turn (1/8 of the foe's max HP); liquidOoze: the foe hurts it instead. */
+  leechFrom?: { hp: number; liquidOoze: boolean };
+  aquaRing?: boolean; // STATUS3_AQUA_RING
   cursed?: boolean; // STATUS2_CURSED (end-of-turn damage only)
 }
 

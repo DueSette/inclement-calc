@@ -8,7 +8,8 @@
 // Heals only happen below max HP.
 //
 // Assumed: the weather and terrain last; bad poison was just inflicted (1/16, 2/16, ... from the next turn);
-// no Heal Block, Ingrain, Aqua Ring, Nightmare or binding moves.
+// no Heal Block, Nightmare or binding moves.
+// Ingrain / Aqua Ring heal 1/16; Leech Seed's drained HP goes to the seeder. Big Root: ×1.5 (Inclement's buff, GetDrainedBigRootHp).
 
 import { items, species as allSpecies } from "../data/inclement.ts";
 import type { Battler, Field } from "./battle.ts";
@@ -77,7 +78,14 @@ export function endOfTurn(b: Battler, field: Field, others: (Battler | undefined
     fixed.push({ hp: -frac(16), name: `${hold === "HOLD_EFFECT_LEFTOVERS" ? "Leftovers" : "Black Sludge"} recovery` });
   else if (hold === "HOLD_EFFECT_BLACK_SLUDGE" && !magicGuard) fixed.push({ hp: frac(8), name: "Black Sludge damage" });
   else if (hold === "HOLD_EFFECT_STICKY_BARB" && !magicGuard) fixed.push({ hp: frac(8), name: "Sticky Barb damage" });
+  const bigRoot = (hp: number) => Math.max(1, hold === "HOLD_EFFECT_BIG_ROOT" ? Math.floor((hp * 3) / 2) : hp);
+  if (b.rooted) fixed.push({ hp: -bigRoot(frac(16)), name: "Ingrain recovery" });
+  if (b.aquaRing) fixed.push({ hp: -bigRoot(frac(16)), name: "Aqua Ring recovery" });
   if (b.leechSeeded && !magicGuard) fixed.push({ hp: frac(8), name: "Leech Seed damage" });
+  if (b.leechFrom)
+    fixed.push(b.leechFrom.liquidOoze
+      ? { hp: bigRoot(b.leechFrom.hp), name: "Liquid Ooze damage (Leech Seed)" }
+      : { hp: -bigRoot(b.leechFrom.hp), name: "Leech Seed recovery" });
 
   // Status: poison is fixed, bad poison grows each turn.
   let toxic = false;
