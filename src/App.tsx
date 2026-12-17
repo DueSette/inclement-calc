@@ -16,6 +16,7 @@ import { entryHazardDamage } from "./engine/hazards.ts";
 import { endOfTurn } from "./engine/residual.ts";
 import { calcStats } from "./engine/stats.ts";
 import { AiPanel } from "./AiPanel.tsx";
+import { InfoButton } from "./InfoPanel.tsx";
 import { BoxPanel, Sprite, PARTY_SIZE, loadBox, newId, saveBox, type BoxEntry } from "./BoxPanel.tsx";
 import type { ImportedMon } from "./sets.ts";
 import { decodeHandoff, handoffFromHash, type DecodedHandoff } from "./handoff.ts";
@@ -332,10 +333,32 @@ export default function App() {
   const pSpeed = battleSpeed(pBattler, player.side, field, [pAlly, eBattler, eAlly]);
   const eSpeed = battleSpeed(eBattler, enemy.side, field, [eAlly, pBattler, pAlly]);
   const order: "player" | "enemy" | "tie" = pSpeed === eSpeed ? "tie" : (pSpeed > eSpeed) !== !!rooms.trickRoom ? "player" : "enemy";
-  const firstBadge = (side: "player" | "enemy") =>
-    order === "tie" ? { cls: "tie", text: `Speed tie (${pSpeed}): 50/50` }
+  // Doubles: all four ranked (same priority). Rank = 1 + how many are faster; equal Speeds share a rank (coin flip).
+  const fieldMons = doubles
+    ? ([["player", 0], ["player", 1], ["enemy", 0], ["enemy", 1]] as const).map(([side, slot]) => {
+        const st = side === "player" ? player : enemy;
+        const b = toBattler(st.slots[slot]);
+        return { side, slot, species: st.slots[slot].species, b, sideState: st.side };
+      })
+    : [];
+  const ranked = fieldMons.map((m) => ({
+    ...m,
+    speed: battleSpeed(m.b, m.sideState, field, fieldMons.filter((x) => x !== m).map((x) => x.b)),
+  }));
+  const faster = (a: number, b: number) => (rooms.trickRoom ? a < b : a > b);
+  const withRank = ranked
+    .map((m) => ({ ...m, rank: 1 + ranked.filter((x) => faster(x.speed, m.speed)).length, tie: ranked.some((x) => x !== m && x.speed === m.speed) }))
+    .sort((x, y) => x.rank - y.rank);
+  const ORD = ["1st", "2nd", "3rd", "4th"];
+  const firstBadge = (side: "player" | "enemy") => {
+    if (doubles) {
+      const me = withRank.find((m) => m.side === side && m.slot === (side === "player" ? pSel : eSel))!;
+      return { cls: me.tie ? "tie" : me.rank === 1 ? "first" : "second", text: `${ORD[me.rank - 1]} of 4${me.tie ? " (tie)" : ""} · ${me.speed}` };
+    }
+    return order === "tie" ? { cls: "tie", text: `Speed tie (${pSpeed}): 50/50` }
       : order === side ? { cls: "first", text: `Moves first · ${side === "player" ? pSpeed : eSpeed} vs ${side === "player" ? eSpeed : pSpeed}${rooms.trickRoom ? " (Trick Room)" : ""}` }
       : { cls: "second", text: `Moves second · ${side === "player" ? pSpeed : eSpeed}` };
+  };
   const pResults = resultsOf(playerBattle, pMon);
   const eResults = resultsOf(enemyBattle, eMon);
 
@@ -423,6 +446,7 @@ export default function App() {
       <header className="topbar">
         <h1>Inclement Emerald Calc</h1>
         <span className="muted">Damage and AI from Inclement Emerald's own source (v1.13)</span>
+        <InfoButton />
       </header>
 
       <section className="movebar">
@@ -431,6 +455,16 @@ export default function App() {
         <MoveButtons setup={eMon} results={eResults} defender={pBattler} align="right" order={firstBadge("enemy")} onCrit={(i) => toggleCrit("enemy", eMon, i)}
           selected={!isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "enemy", index: i })} />
       </section>
+      {doubles && (
+        <div className="turn-order" title="Turn order for moves of the same priority">
+          <span className="muted small">Turn order{rooms.trickRoom ? " (Trick Room)" : ""}:</span>
+          {withRank.map((m) => (
+            <span key={`${m.side}${m.slot}`} className={`turn-chip ${m.side === "player" ? "mine" : "foe"}${m.tie ? " tie" : ""}`}>
+              <b>{m.rank}</b> {speciesLabel(m.species)} <span className="muted">{m.speed}</span>
+            </span>
+          ))}
+        </div>
+      )}
 
       <MainResult attacker={selSetup} defenderSetup={isPlayer ? eMon : pMon} index={selIndex}
         result={selIndex >= 0 ? (isPlayer ? pResults : eResults)[selIndex] : null}
@@ -657,6 +691,49 @@ function MainResult(props: {
 
 // ---------- Field ----------
 
+// Weather, terrain and hazard pictures come from Showdown's effect sprites, loaded at runtime (none in the repo).
+const FX = "https://play.pokemonshowdown.com/fx/";
+const WEATHER_FX: Record<WeatherKind, { label: string; img?: string }> = {
+  none: { label: "Clear skies" },
+  sun: { label: "Harsh sunlight", img: "weather-sunnyday.jpg" },
+  rain: { label: "Rain", img: "weather-raindance.jpg" },
+  sand: { label: "Sandstorm", img: "weather-sandstorm.png" },
+  hail: { label: "Hail", img: "weather-hail.png" },
+  strongWinds: { label: "Strong winds" },
+};
+const TERRAIN_FX: Record<Terrain, { label: string; img?: string }> = {
+  none: { label: "" },
+  electric: { label: "Electric Terrain", img: "weather-electricterrain.png" },
+  grassy: { label: "Grassy Terrain", img: "weather-grassyterrain.png" },
+  misty: { label: "Misty Terrain", img: "weather-mistyterrain.png" },
+  psychic: { label: "Psychic Terrain", img: "weather-psychicterrain.png" },
+};
+
+function FieldScene({ weather, terrain, trickRoom }: { weather: WeatherKind; terrain: Terrain; trickRoom: boolean }) {
+  const w = WEATHER_FX[weather], t = TERRAIN_FX[terrain];
+  return (
+    <div className={`field-scene w-${weather} t-${terrain}${trickRoom ? " tr" : ""}`}
+      style={w.img ? ({ "--fx": `url(${FX}${w.img})` } as CSSProperties) : undefined}>
+      {t.img && <div className="scene-ground" style={{ "--ground": `url(${FX}${t.img})` } as CSSProperties} />}
+      <span className="scene-label">{[w.label, t.label, trickRoom ? "Trick Room" : ""].filter(Boolean).join(" · ")}</span>
+    </div>
+  );
+}
+
+function HazardStrip({ side }: { side: Side }) {
+  const icons: { img: string; title: string }[] = [];
+  if (side.stealthRock) icons.push({ img: "rock1.png", title: "Stealth Rock" }, { img: "rock1.png", title: "Stealth Rock" });
+  for (let i = 0; i < (side.spikes ?? 0); i++) icons.push({ img: "caltrop.png", title: `Spikes ${side.spikes}` });
+  for (let i = 0; i < (side.toxicSpikes ?? 0); i++) icons.push({ img: "poisoncaltrop.png", title: `Toxic Spikes ${side.toxicSpikes}` });
+  if (side.stickyWeb) icons.push({ img: "web.png", title: "Sticky Web" });
+  if (!icons.length) return null;
+  return (
+    <div className="hazard-strip">
+      {icons.map((h, i) => <img key={i} src={FX + h.img} alt={h.title} title={h.title} className={`hz hz-${h.img.split(".")[0]}`} />)}
+    </div>
+  );
+}
+
 function FieldPanel(p: {
   doubles: boolean;
   setDoubles: (v: boolean) => void;
@@ -675,6 +752,7 @@ function FieldPanel(p: {
   return (
     <section className="panel field">
       <h2>Field</h2>
+      <FieldScene weather={p.weather} terrain={p.terrain} trickRoom={!!p.rooms.trickRoom} />
       <Segmented value={p.doubles ? "d" : "s"} onChange={(v) => p.setDoubles(v === "d")}
         options={[{ value: "s", label: "Singles" }, { value: "d", label: "Doubles" }]} />
       <Segmented value={p.weather} onChange={(v) => p.setWeather(v as WeatherKind)}
@@ -915,6 +993,7 @@ function MonPanel(props: {
       </table>
 
       <h3>This side of the field</h3>
+      <HazardStrip side={side} />
       <div className="toggles">
         <span className="muted small">Hazards</span>
         <Toggle label="Stealth Rock" value={!!side.stealthRock} onChange={(v) => sideSet("stealthRock", v)} />
