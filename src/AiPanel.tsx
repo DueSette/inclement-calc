@@ -25,6 +25,8 @@ export interface AiPanelProps {
   /** Which opponent to predict (0 = A, 1 = B). */
   aiSlot: number;
   onAiSlot: (i: number) => void;
+  /** Put a party member on the field (outFainted: the one there now fainted). */
+  onSendIn?: (partyIndex: number, outFainted: boolean) => void;
   players: [Setup, Setup];
   /** Your other party members (not on the field, not dead). */
   bench?: Setup[];
@@ -50,10 +52,11 @@ const moveName = (k: string) => moves[k]?.name ?? k;
 const pct = (p: number) => (p >= 0.9995 ? "100%" : p < 0.0005 ? "<0.1%" : `${(p * 100).toFixed(1)}%`);
 
 /** Rows that read the same (a spread move "aimed" at either foe) are one choice for the player. */
-function mergeRows(rows: { text: string; p: number }[]) {
-  const out = new Map<string, number>();
-  for (const r of rows) out.set(r.text, (out.get(r.text) ?? 0) + r.p);
-  return [...out].map(([text, p]) => ({ text, p })).sort((a, b) => b.p - a.p);
+/** Rows with the same text add up; `sw` (party index of a switch, else -1) comes along. */
+function mergeRows(rows: { text: string; p: number; sw?: number }[]) {
+  const out = new Map<string, { p: number; sw: number }>();
+  for (const r of rows) out.set(r.text, { p: (out.get(r.text)?.p ?? 0) + r.p, sw: r.sw ?? -1 });
+  return [...out].map(([text, v]) => ({ text, p: v.p, sw: v.sw })).sort((a, b) => b.p - a.p);
 }
 
 function toScenarioMon(m: Setup): ScenarioMon {
@@ -175,8 +178,10 @@ export function AiPanel(props: AiPanelProps) {
         <div className={result.busy ? "busy" : ""}>
           <table className="odds">
             <tbody>
-              {mergeRows(p.choices.map((c) => ({ text: choiceText(c.choice), p: c.p }))).map((c, i) => (
-                <tr key={i}>
+              {mergeRows(p.choices.map((c) => ({ text: choiceText(c.choice), p: c.p, sw: c.choice.kind === "switch" ? c.choice.partyIndex : -1 }))).map((c, i) => (
+                <tr key={i} className={c.sw >= 0 && c.sw < props.enemyParty.length && props.onSendIn ? "clickable" : ""}
+                  title={c.sw >= 0 && c.sw < props.enemyParty.length ? "Click when it switches: puts it on the field" : undefined}
+                  onClick={() => c.sw >= 0 && c.sw < props.enemyParty.length && props.onSendIn?.(c.sw, false)}>
                   <td className="bar-cell">
                     <span className="bar" style={{ width: `${Math.max(2, c.p * 100)}%` }} />
                     <span className="bar-label">{pct(c.p)}</span>
@@ -201,11 +206,13 @@ export function AiPanel(props: AiPanelProps) {
                   {result.replacement.map((r) => {
                     const m = enemyParty[r.partyIndex];
                     return m && (
-                      <span key={r.partyIndex} className="next-mon" title={`Lv${m.level}`}>
+                      <button key={r.partyIndex} className="next-mon" title={`Lv${m.level}: click when ${speciesLabel(aiMon.species)} faints to send this one in`}
+                        disabled={r.partyIndex >= props.enemyParty.length || !props.onSendIn}
+                        onClick={() => props.onSendIn?.(r.partyIndex, true)}>
                         <Sprite key={m.species} species={m.species} />
                         <span>{speciesLabel(m.species)}</span>
                         {result.replacement!.length > 1 && <span className="muted small">{pct(r.p)}</span>}
-                      </span>
+                      </button>
                     );
                   })}
                 </div>

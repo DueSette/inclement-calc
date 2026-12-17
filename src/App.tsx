@@ -490,13 +490,24 @@ export default function App() {
       return;
     }
     const slot = doubles ? enemy.sel : 0;
-    updateSlot("enemy", slot, party[index]);
-    setEnemyTrainer((et) => {
-      const active: [number, number] = et && et.trainer === trainer ? [et.active[0], et.active[1]] : [-1, -1];
-      active[slot] = index;
-      if (active[1 - slot] === index) active[1 - slot] = -1;
-      return { trainer, party, active, fainted: et && et.trainer === trainer ? et.fainted : [] };
-    });
+    const same = enemyTrainer?.trainer === trainer ? enemyTrainer : null;
+    // Same trainer: keep the party as edited, and store the outgoing Pokémon's HP, status etc. for when it returns.
+    const kept = same ? [...same.party] : party;
+    if (same && same.active[slot] >= 0) kept[same.active[slot]] = enemy.slots[slot];
+    updateSlot("enemy", slot, kept[index]);
+    const active: [number, number] = same ? [same.active[0], same.active[1]] : [-1, -1];
+    active[slot] = index;
+    if (active[1 - slot] === index) active[1 - slot] = -1;
+    setEnemyTrainer({ trainer, party: kept, active, fainted: same?.fainted ?? [] });
+  };
+  /** The loaded trainer sends in party[index] in the selected slot; with outFainted the one leaving is marked fainted. */
+  const sendIn = (index: number, outFainted: boolean) => {
+    if (!enemyTrainer) return;
+    const slot = doubles ? enemy.sel : 0;
+    const out = enemyTrainer.active[slot];
+    loadTrainerMon(enemyTrainer.trainer, enemyTrainer.party, index, false);
+    if (outFainted && out >= 0)
+      setEnemyTrainer((et) => et && { ...et, fainted: [...new Set([...(et.fainted ?? []), out])].filter((i) => i !== index) });
   };
   const toggleFainted = (i: number) =>
     setEnemyTrainer((et) => et && { ...et, fainted: et.fainted?.includes(i) ? et.fainted.filter((x) => x !== i) : [...(et.fainted ?? []), i] });
@@ -553,7 +564,7 @@ export default function App() {
             playerSide={player.side} enemySide={enemy.side}
             onPlayerSide={(side) => setPlayer((st) => ({ ...st, side }))} onEnemySide={(side) => setEnemy((st) => ({ ...st, side }))} />
           {enemyTrainer ? (
-            <AiPanel trainer={enemyTrainer.trainer} doubles={doubles}
+            <AiPanel trainer={enemyTrainer.trainer} doubles={doubles} onSendIn={sendIn}
               enemyParty={enemyTrainer.party} enemyActive={enemyTrainer.active} enemyFainted={enemyTrainer.fainted ?? []}
               enemyOnField={enemy.slots} aiSlot={eSel} onAiSlot={(i) => setEnemy((st) => ({ ...st, sel: i }))}
               players={player.slots} bench={bench} weather={weather} weatherSource={weatherSource} terrain={terrain}
@@ -571,7 +582,13 @@ export default function App() {
           onSel={(i) => setEnemy((st) => ({ ...st, sel: i }))}
           onChange={(s) => updateSlot("enemy", eSel, s)}
           onSide={(side) => setEnemy((st) => ({ ...st, side }))} field={field} others={[eAlly, pBattler, pAlly]}
+          spriteMenu={enemyTrainer ? (slot, close) => enemyTrainer.active[slot] >= 0 && !(enemyTrainer.fainted ?? []).includes(enemyTrainer.active[slot]) && (
+            <FaintMenu species={enemy.slots[slot].species} party={enemyTrainer.party}
+              active={enemyTrainer.active.slice(0, doubles ? 2 : 1)} fainted={enemyTrainer.fainted ?? []}
+              onReplace={(j) => { sendIn(j, true); close(); }} onFaint={() => { toggleFainted(enemyTrainer.active[slot]); close(); }} onClose={close} />
+          ) : undefined}
           footer={<TrainerLoader onLoad={loadTrainerMon}
+            active={enemyTrainer?.trainer === trainerKey ? enemyTrainer.active.slice(0, doubles ? 2 : 1) : []}
             canFaint={enemyTrainer?.trainer === trainerKey} fainted={enemyTrainer?.trainer === trainerKey ? enemyTrainer.fainted ?? [] : []}
             onToggleFainted={toggleFainted} difficulty={difficulty} setDifficulty={setDifficulty}
             trainerEvs={trainerEvs} setTrainerEvs={setTrainerEvs}
@@ -927,8 +944,10 @@ function FieldPanel(p: {
 
 // ---------- Trainer loader (opponent panel) ----------
 
-function TrainerLoader({ onLoad, fainted, canFaint, onToggleFainted, difficulty, setDifficulty, trainerEvs, setTrainerEvs, playerLevel, setPlayerLevel, trainer, setTrainer }: {
+function TrainerLoader({ onLoad, active, fainted, canFaint, onToggleFainted, difficulty, setDifficulty, trainerEvs, setTrainerEvs, playerLevel, setPlayerLevel, trainer, setTrainer }: {
   onLoad: (trainer: string, party: Setup[], index: number, isDouble: boolean) => void;
+  /** Party indexes on the field. */
+  active: number[];
   /** Fainted party indexes (when this trainer is the one loaded). */
   fainted: number[];
   canFaint: boolean;
@@ -961,25 +980,53 @@ function TrainerLoader({ onLoad, fainted, canFaint, onToggleFainted, difficulty,
         {t.double && <span className="tag">double battle</span>}
       </div>
       <div className="chips">
-        {t.party.map((mon, i) => (
-          <div key={i} className={`party-cell${fainted.includes(i) ? " fainted" : ""}`}>
-            <button className="chip party-chip" onClick={() => {
-              const party = t.party.map((m) => fromTrainerMon(m, playerLevel, trainerEvs, t.party));
-              onLoad(trainer, party, i, t.double);
-            }}>
-              <Sprite key={mon.species} species={mon.species} />
-              <span>{speciesLabel(mon.species)}</span>
-              <span className="muted small">Lv{trainerMonLevel(mon, playerLevel)}</span>
-            </button>
-            {canFaint && (
-              <button className="faint-btn" onClick={() => onToggleFainted(i)}
-                title={fainted.includes(i) ? "Fainted: click to bring it back" : "Mark as fainted (the AI won't switch to it)"}>
-                {fainted.includes(i) ? "Fainted" : "KO"}
+        {t.party.map((mon, i) => {
+          const out = active.includes(i), dead = fainted.includes(i);
+          return (
+            <div key={i} className={`party-cell${dead ? " fainted" : ""}${out ? " out" : ""}`}
+              onContextMenu={(e) => { if (canFaint) { e.preventDefault(); onToggleFainted(i); } }}>
+              <button className="chip party-chip" title={canFaint ? "Send out (right-click: KO)" : "Send out"} onClick={() => {
+                const party = t.party.map((m) => fromTrainerMon(m, playerLevel, trainerEvs, t.party));
+                onLoad(trainer, party, i, t.double);
+              }}>
+                <Sprite key={mon.species} species={mon.species} />
+                <span>{speciesLabel(mon.species)}</span>
+                <span className="muted small">{out ? "On the field" : `Lv${trainerMonLevel(mon, playerLevel)}`}</span>
               </button>
-            )}
-          </div>
-        ))}
+              {canFaint && (
+                <button className="faint-btn" onClick={() => onToggleFainted(i)}
+                  title={dead ? "Fainted: click to bring it back" : "Mark as fainted (the AI won't switch to it)"}>
+                  {dead ? "Fainted" : "KO"}
+                </button>
+              )}
+            </div>
+          );
+        })}
       </div>
+    </div>
+  );
+}
+
+/** The menu on the opponent's sprite at the top: it fainted, and who replaced it. */
+function FaintMenu({ species, party, active, fainted, onReplace, onFaint, onClose }: {
+  species: string; party: Setup[]; active: number[]; fainted: number[];
+  onReplace: (j: number) => void; onFaint: () => void; onClose: () => void;
+}) {
+  const left = party.map((m, j) => ({ m, j })).filter(({ j }) => !active.includes(j) && !fainted.includes(j));
+  return (
+    <div className="party-menu" onMouseLeave={onClose}>
+      <div className="small"><b>{speciesLabel(species)} fainted?</b>{left.length ? " Click who replaced it:" : " It was the last one."}</div>
+      {left.length > 0 && (
+        <div className="menu-mons">
+          {left.map(({ m, j }) => (
+            <button key={j} className="chip" onClick={() => onReplace(j)} title={`KO ${speciesLabel(species)}, send in ${speciesLabel(m.species)}`}>
+              <Sprite key={m.species} species={m.species} /><span className="small">{speciesLabel(m.species)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <button onClick={onFaint}>Just mark it KO'd</button>
+      <button className="icon" onClick={onClose} aria-label="Close">×</button>
     </div>
   );
 }
@@ -998,11 +1045,14 @@ function MonPanel(props: {
   /** The other battlers on the field (Cloud Nine / Air Lock). */
   others: (Battler | undefined)[];
   header?: ReactNode;
+  /** Menu opened by clicking the selected Pokémon's sprite at the top (opponent: fainted / replacement). */
+  spriteMenu?: (slot: number, close: () => void) => ReactNode;
   /** Shown under the Pokémon's details (your saved Pokémon). */
   footer?: ReactNode;
 }) {
   const sel = props.doubles ? props.state.sel : 0;
   const s = props.state.slots[sel];
+  const [spriteMenu, setSpriteMenu] = useState<number | null>(null);
   const { onChange, battler } = props;
   const side = props.state.side;
   const set = <K extends keyof Setup>(k: K, v: Setup[K]) => onChange({ ...s, [k]: v });
@@ -1019,11 +1069,16 @@ function MonPanel(props: {
       {/* The Pokémon on the field; in doubles, click one to edit it. */}
       <div className="field-sprites">
         {props.state.slots.slice(0, props.doubles ? 2 : 1).map((m, i) => (
-          <button key={i} className={`field-sprite${props.doubles && i === sel ? " on" : ""}`} disabled={!props.doubles}
-            onClick={() => props.onSel(i)} title={speciesLabel(m.species)}>
-            <Sprite key={m.species} species={m.species} />
-            <span className="small">{props.doubles ? `${i ? "B" : "A"}: ` : ""}{speciesLabel(m.species)}</span>
-          </button>
+          <span key={i} className="field-sprite-wrap">
+            <button className={`field-sprite${props.doubles && i === sel ? " on" : ""}${props.spriteMenu ? " has-menu" : ""}`}
+              disabled={!props.doubles && !props.spriteMenu}
+              onClick={() => (props.doubles && i !== sel ? props.onSel(i) : props.spriteMenu && setSpriteMenu(spriteMenu === i ? null : i))}
+              title={props.spriteMenu && (!props.doubles || i === sel) ? `${speciesLabel(m.species)}: click if it fainted` : speciesLabel(m.species)}>
+              <Sprite key={m.species} species={m.species} />
+              <span className="small">{props.doubles ? `${i ? "B" : "A"}: ` : ""}{speciesLabel(m.species)}</span>
+            </button>
+            {spriteMenu === i && props.spriteMenu?.(i, () => setSpriteMenu(null))}
+          </span>
         ))}
       </div>
       {props.header}

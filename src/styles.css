@@ -852,3 +852,25 @@ input.hp-flat { width: 3.8em; }
 .hz-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 0.85em; }
 .hz-row .seg { padding: 1px 7px; min-width: 0; }
 .hz-row .seg-group { display: inline-flex; }
+
+/* Opponent's party: overlay on a tile */
+.party-cell { position: relative; }
+.party-cell.out .party-chip { border-color: var(--foe); box-shadow: 0 0 0 1px var(--foe) inset; }
+.party-cell.open .party-chip { background: var(--panel-2); }
+.party-menu {
+  position: absolute; z-index: 40; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 4px;
+  min-width: 190px; padding: 8px; display: flex; flex-direction: column; gap: 6px;
+  background: var(--panel); border: 1px solid var(--foe); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+.party-menu > .icon { position: absolute; top: 2px; right: 4px; padding: 0 4px; }
+.menu-mons { display: flex; flex-wrap: wrap; gap: 4px; }
+.menu-mons .chip { display: flex; flex-direction: column; align-items: center; padding: 2px 4px; }
+.menu-mons .sprite { width: 40px; height: 40px; }
+/* AI panel: switch rows and next-in are clickable */
+.odds tr.clickable { cursor: pointer; }
+.odds tr.clickable:hover td { color: var(--accent); }
+button.next-mon { cursor: pointer; }
+button.next-mon:hover:not(:disabled) { border-color: var(--accent); }
+.field-sprite-wrap { position: relative; display: inline-flex; }
+.field-sprite.has-menu:not(:disabled) { cursor: pointer; }
+.field-sprite.has-menu:hover .sprite { filter: drop-shadow(0 0 4px var(--foe)); }
