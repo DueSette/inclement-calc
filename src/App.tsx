@@ -46,6 +46,55 @@ const trainerOptions = Object.keys(trainers)
   .map((k) => ({ value: k, label: `${trainers[k].class} ${trainers[k].name} (${k.replace("TRAINER_", "")})` }))
   .sort((a, b) => a.label.localeCompare(b.label));
 
+// Search words for each trainer: name, class and id, lower case. A query matches when every query word starts some word.
+const trainerSearch = trainerOptions.map((o) => {
+  const t = trainers[o.value];
+  const words = `${t.name} ${t.class} ${o.value.replace("TRAINER_", "").replace(/_/g, " ")}`.toLowerCase().split(/[^a-z0-9&é]+/).filter(Boolean);
+  return { ...o, name: t.name.toLowerCase(), words };
+});
+
+function findTrainers(query: string, limit = 60) {
+  const q = query.toLowerCase().split(/[^a-z0-9&é]+/).filter(Boolean);
+  if (!q.length) return trainerSearch.slice(0, limit);
+  return trainerSearch
+    .filter((o) => q.every((w) => o.words.some((x) => x.startsWith(w))))
+    // Best first: name is the query, name starts with it, then the rest alphabetically.
+    .map((o) => ({ o, rank: o.name === q.join(" ") ? 0 : o.name.startsWith(q[0]) ? 1 : 2 }))
+    .sort((a, b) => a.rank - b.rank || a.o.label.localeCompare(b.o.label))
+    .slice(0, limit)
+    .map((x) => x.o);
+}
+
+function TrainerSearch({ value, onChange }: { value: string; onChange: (k: string) => void }) {
+  const [query, setQuery] = useState<string | null>(null); // null = not searching: show the chosen trainer
+  const [hi, setHi] = useState(0);
+  const results = query === null ? [] : findTrainers(query);
+  const current = trainerOptions.find((o) => o.value === value)?.label ?? "";
+  const pick = (k: string) => { onChange(k); setQuery(null); (document.activeElement as HTMLElement | null)?.blur(); };
+  return (
+    <div className="trainer-search">
+      <input className="wide" placeholder="Search trainers: name, class or id" value={query ?? current}
+        onFocus={(e) => { setQuery(""); setHi(0); e.target.select(); }}
+        onBlur={() => setQuery(null)}
+        onChange={(e) => { setQuery(e.target.value); setHi(0); }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(h + 1, results.length - 1)); }
+          else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
+          else if (e.key === "Enter" && results[hi]) pick(results[hi].value);
+          else if (e.key === "Escape") { setQuery(null); (e.target as HTMLInputElement).blur(); }
+        }} />
+      {query !== null && (
+        <ul className="trainer-results">
+          {results.length ? results.map((o, i) => (
+            <li key={o.value} className={i === hi ? "hi" : ""} onMouseEnter={() => setHi(i)}
+              onMouseDown={(e) => { e.preventDefault(); pick(o.value); }}>{o.label}</li>
+          )) : <li className="muted">No trainer matches</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 const STATS: (keyof Stats)[] = ["hp", "atk", "def", "spa", "spd", "spe"];
 const STAT_LABEL: Record<keyof Stats, string> = { hp: "HP", atk: "Attack", def: "Defense", spa: "Sp. Atk", spd: "Sp. Def", spe: "Speed" };
 const STAGE_STATS = ["atk", "def", "spa", "spd", "spe"] as const;
@@ -805,9 +854,7 @@ function TrainerLoader({ onLoad, fainted, canFaint, onToggleFainted, difficulty,
   const t = trainers[trainer];
   return (
     <div className="trainer">
-      <select className="wide" value={trainer} onChange={(e) => setTrainer(e.target.value)}>
-        {trainerOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select>
+      <TrainerSearch value={trainer} onChange={setTrainer} />
       <div className="line">
         <label className="inline">Your highest level
           <input type="number" min={1} max={100} value={playerLevel} onChange={(e) => setPlayerLevel(clamp(+e.target.value, 1, 100))} />
