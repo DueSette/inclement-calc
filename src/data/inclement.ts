@@ -36,6 +36,8 @@ export interface Species {
   megas?: Record<string, string>;
   /** Species it evolves into (not Mega / Primal). */
   evolvesTo?: string[];
+  /** Its evolutions: [method, level for EVO_LEVEL* methods (else 0), species]. */
+  evos?: [string, number, string][];
   flags?: string[];
 }
 
@@ -103,7 +105,7 @@ export interface Trainer {
   party: TrainerMon[];
 }
 
-export const species = speciesJson as Record<string, Species>;
+export const species = speciesJson as unknown as Record<string, Species>;
 export const moves = movesJson as Record<string, Move>;
 export const abilities = abilitiesJson as Record<string, Ability>;
 export const items = itemsJson as Record<string, Item>;

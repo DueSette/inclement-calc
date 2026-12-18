@@ -34,10 +34,13 @@ Things that differ from the official games, all reproduced:
 
 ## Your Pokémon
 
-The "Saved Pokémon" box at the bottom of your panel keeps your team in the browser (localStorage, nothing is
-uploaded), as sprites under Team, Box and Graveyard tabs. Import Showdown-format sets (the format every damage calc
-uses), click one to put it on the field, and mark it as Party, Box or Dead; changes to its level, moves, item and so on save back. Your other party members (not dead) are
-passed to the AI as your team. "Export party" / "Export all" give Showdown text back. Code: `src/sets.ts`
+The "Saved Pokémon" box at the bottom of your panel keeps your Pokémon in the browser (localStorage, nothing is
+uploaded) as sprites, in three areas: **Planning** (the Pokémon you're considering for the fight, dragged or
+double-clicked in from anywhere), **All Pokémon** (everyone alive, wherever they are in the game) and the
+**Graveyard** (drop one there to mark it dead). The planning area is what the AI sees as your party (the first 6).
+Click any of them to put it on the field; changes to its level, moves, item and so on save back. Re-reading a save
+keeps your planning area (it starts from the save's party only when the area is empty). "Export planning" /
+"Export all" give Showdown text back. Code: `src/sets.ts`
 (import/export) and `src/BoxPanel.tsx`. Sprites are loaded at runtime from Pokémon Showdown's sprite server
 (`src/sprites.ts`); none are kept in this repo.
 

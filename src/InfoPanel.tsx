@@ -56,7 +56,7 @@ function InfoContent() {
           <li><b>EVs on / off</b>: on, trainer Pokémon get the EVs of their preset spread and yours count. Inclement leaves EVs
             out on Normal difficulty, so picking Normal turns this off for both sides (your EVs stay saved, just greyed
             out and not counted); you can flip it. <b>Level cap</b>: most trainers' levels
-            follow it, and it follows your team's highest level by itself (you can type it too). Changing it updates the
+            follow it, and it follows the highest level in your planning area by itself (you can type it too). Changing it updates the
             loaded trainer's Pokémon. <b>Level up to Lv…</b> next to your Pokémon's level sets it to the cap. <b>+ / −</b>
             next to a stat change its stage one step</li>
           <li><b>Draining moves</b> (Drain Punch, Giga Drain...) show "heals x%" of the user's max HP next to their damage
@@ -68,9 +68,13 @@ function InfoContent() {
             marks it fainted, so the AI won't switch to it or send it in. Click the opponent's sprite at the top when it
             faints to pick who replaced it. In the AI panel you can also click a "Switch to..." row or the "next in"
             Pokémon. A Pokémon that switches out keeps its HP and status for when it comes back.</li>
-          <li><b>Saved Pokémon</b> (Team / Box / Graveyard): click one to put it on the field; edits save back. Your team
-            (not the graveyard) is what the AI sees as your party. Fill it by reading your save file, a Showdown export or
-            a NuzDiary link.</li>
+          <li><b>Saved Pokémon</b>: drag Pokémon (or double-click them) from <b>All Pokémon</b> into <b>Planning</b>,
+            wherever they are in the game. The planning area is what the AI sees as your party (the first 6) and sets the
+            level cap. Drag one out, or click its ×, to take it out; drop one on the <b>Graveyard</b> to mark it dead.
+            Click any of them to put it on the field; edits save back. Fill it by reading your save file, a Showdown
+            export or a NuzDiary link. <b>Best defenders</b> sorts All Pokémon by the most damage the enemy on display would
+            do to each one (badge: % of its HP), rated at the level cap and evolved as it would be by then (level
+            evolutions up to the cap; stones, friendship and trades assumed; branching lines like Eevee stay as they are).</li>
         </ul>
       </Section>
 

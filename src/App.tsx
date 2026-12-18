@@ -17,7 +17,7 @@ import { endOfTurn } from "./engine/residual.ts";
 import { calcStats } from "./engine/stats.ts";
 import { AiPanel } from "./AiPanel.tsx";
 import { InfoButton } from "./InfoPanel.tsx";
-import { BoxPanel, Sprite, PARTY_SIZE, loadBox, newId, saveBox, type BoxEntry } from "./BoxPanel.tsx";
+import { BoxPanel, Sprite, PARTY_SIZE, loadBox, newId, plannedOf, saveBox, type BoxEntry, type DefenseScore } from "./BoxPanel.tsx";
 import type { ImportedMon } from "./sets.ts";
 import { decodeHandoff, handoffFromHash, type DecodedHandoff } from "./handoff.ts";
 import { Segmented, Toggle, clamp, speciesLabel } from "./ui.tsx";
@@ -319,9 +319,9 @@ export default function App() {
   };
   const [playerLevel, setPlayerLevel] = useState(15);
   useEffect(() => saveBox(box), [box]);
-  // The level enemy trainers scale from: your team's highest level, kept in step whenever the team changes
+  // The level enemy trainers scale from: the highest level in your planning area, kept in step whenever the team changes
   // (it can still be typed in by hand).
-  const teamTop = box.filter((e) => e.state === "party").reduce((top, e) => Math.max(top, e.setup.level), 0);
+  const teamTop = plannedOf(box).reduce((top, e) => Math.max(top, e.setup.level), 0);
   useEffect(() => { if (teamTop > 0) setPlayerLevel(teamTop); }, [teamTop]);
   const [trainerKey, setTrainerKey] = useState("TRAINER_ROXANNE_1");
   const boxRef = useRef(box);
@@ -353,15 +353,18 @@ export default function App() {
   const applyHandoff = (h: DecodedHandoff, replace: boolean) => {
     const next = replace ? [] : [...boxRef.current];
     const ids: string[] = [];
+    // The planning area is yours: new Pokémon join it only if it's empty (then the save's party fills it).
+    const fillPlan = plannedOf(next).length === 0;
     for (const d of h.mons) {
       const build = buildOf(fromImported(d.mon));
       const at = d.pid !== undefined ? next.findIndex((e) => e.pid === d.pid) : -1;
       if (at >= 0) {
-        next[at] = { ...next[at], nickname: d.mon.nickname, state: d.state, setup: build };
+        next[at] = { ...next[at], nickname: d.mon.nickname, state: d.state, setup: build,
+          planned: d.state === "dead" ? false : fillPlan ? d.state === "party" : next[at].planned };
         ids.push(next[at].id);
       } else {
         const id = newId();
-        next.push({ id, pid: d.pid, nickname: d.mon.nickname, state: d.state, setup: build });
+        next.push({ id, pid: d.pid, nickname: d.mon.nickname, state: d.state, setup: build, planned: fillPlan && d.state === "party" });
         ids.push(id);
       }
     }
@@ -438,6 +441,26 @@ export default function App() {
 
   const playerBattle: Battle = { field, attacker: pBattler, defender: eBattler, attackerSide: player.side, defenderSide: enemy.side, attackerAlly: pAlly, defenderAlly: eAlly };
   const enemyBattle: Battle = { field, attacker: eBattler, defender: pBattler, attackerSide: enemy.side, defenderSide: player.side, attackerAlly: eAlly, defenderAlly: pAlly };
+  // Best defenders against the enemy on display: each saved Pokémon at the level cap (evolved as it would be by
+  // then), full HP, no boosts; the most any of the enemy's moves would do to it (highest roll), as % of its HP.
+  const defense = useMemo(() => {
+    const byId: Record<string, DefenseScore> = {};
+    for (const e of box) {
+      if (e.state === "dead") continue;
+      const s = atCap(e.setup, playerLevel);
+      const b = toBattler(mine({ ...s, hpPercent: 100, status: "none", stages: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 } }));
+      let worst = { pct: 0, move: "" };
+      for (const m of eMon.moves) {
+        if (!m || !moves[m]?.power) continue;
+        const r = calculateDamage({ field, attacker: eBattler, defender: b, attackerSide: enemy.side, defenderSide: player.side }, m, ctxOf(eMon));
+        const hi = r.rolls.length ? r.rolls[r.rolls.length - 1] : 0;
+        const pct = (100 * hi) / b.stats.hp;
+        if (pct > worst.pct || !worst.move) worst = { pct, move: m };
+      }
+      byId[e.id] = { pct: worst.pct, move: worst.move, species: s.species, level: s.level };
+    }
+    return { against: eMon.species, byId };
+  }, [box, eMon, eBattler, field, enemy.side, player.side, playerLevel, trainerEvs]); // eslint-disable-line react-hooks/exhaustive-deps
   const resultsOf = (battle: Battle, s: Setup) =>
     s.moves.map((m, i) => (m ? calculateDamage(battle, m, { ...ctxOf(s), isCrit: !!s.crits?.[i] }) : null));
   // The other damage for situational moves; `likely` when the turn order shown makes it happen (same priority).
@@ -532,8 +555,7 @@ export default function App() {
   const loadFromBox = (e: BoxEntry) => updateSlot("player", pSel, { ...e.setup, boxId: e.id });
   const saveCurrent = () => {
     const id = newId();
-    const inParty = box.filter((e) => e.state === "party").length;
-    setBox((b) => [...b, { id, state: inParty < PARTY_SIZE ? "party" : "box", setup: buildOf(pMon) }]);
+    setBox((b) => [...b, { id, state: "box", planned: true, setup: buildOf(pMon) }]);
     setPlayer((st) => {
       const slots = [...st.slots] as [Setup, Setup];
       slots[pSel] = { ...slots[pSel], boxId: id };
@@ -542,7 +564,8 @@ export default function App() {
   };
   // Party members not on the field: the AI's view of your team (dead ones are gone).
   const activeIds = new Set(player.slots.slice(0, doubles ? 2 : 1).map((s) => s.boxId).filter(Boolean));
-  const bench = box.filter((e) => e.state === "party" && !activeIds.has(e.id)).map((e) => e.setup);
+  // Your party for the AI: the planning area (first 6), minus those already on the field.
+  const bench = plannedOf(box).slice(0, PARTY_SIZE).filter((e) => !activeIds.has(e.id)).map((e) => e.setup);
 
   const loadTrainerMon = (trainer: string, party: Setup[], index: number, isDouble: boolean) => {
     if (isDouble && party.length >= 2 && !(enemyTrainer?.trainer === trainer && doubles)) {
@@ -617,7 +640,7 @@ export default function App() {
           onChange={(s) => updateSlot("player", pSel, s)}
           onSide={(side) => setPlayer((st) => ({ ...st, side }))} field={field} others={[pAlly, eBattler, eAlly]}
           footer={<>
-            <BoxPanel entries={box} onEntries={setBox} activeId={pMon.boxId} onLoad={loadFromBox}
+            <BoxPanel entries={box} onEntries={setBox} activeId={pMon.boxId} onLoad={loadFromBox} defense={defense}
               onSaveCurrent={saveCurrent} makeSetup={fromImported}
               onSaveFile={(h, d, top) => { setHandoff(h); setDifficulty(d); if (top) setPlayerLevel(top); }} />
             {/* Import confirmations (save file, NuzDiary link) appear here, next to the saved Pokémon they change. */}
@@ -1050,7 +1073,7 @@ function TrainerLoader({ onLoad, active, fainted, canFaint, onToggleFainted, dif
     <div className="trainer">
       <TrainerSearch value={trainer} onChange={setTrainer} />
       <div className="line">
-        <label className="inline" title="Trainers' levels scale from this. It follows your team's highest level; you can also type it.">Level cap
+        <label className="inline" title="Trainers' levels scale from this. It follows the highest level in your planning area; you can also type it.">Level cap
           <input type="number" min={1} max={100} value={playerLevel} onChange={(e) => setPlayerLevel(clamp(+e.target.value, 1, 100))} />
         </label>
         <label className="inline">Difficulty
@@ -1116,6 +1139,21 @@ function FaintMenu({ species, party, active, fainted, onReplace, onFaint, onClos
       <button className="icon" onClick={onClose} aria-label="Close">×</button>
     </div>
   );
+}
+
+/** The Pokémon at the level cap (above or below its own level, so every one is compared at the same level), evolved as far as it would be by then: level
+ * evolutions up to that level, and others (stones, friendship, trade) assumed done. It stops at a branch (Eevee,
+ * Wurmple) where we can't know which way it goes. */
+export function atCap(s: Setup, cap: number): Setup {
+  const level = cap;
+  let out = { ...s, level };
+  for (let i = 0; i < 4; i++) {
+    const ok = (species[out.species]?.evos ?? []).filter(([method, lv]) => !method.startsWith("EVO_LEVEL") || lv <= level);
+    const targets = [...new Set(ok.map((e) => e[2]))].filter((k) => species[k]);
+    if (targets.length !== 1) break;
+    out = evolveTo(out, targets[0]);
+  }
+  return out;
 }
 
 /** Another member of its line (Aron → Aggron), keeping level, build, HP and boosts; the ability keeps its slot. */
@@ -1255,7 +1293,7 @@ function MonPanel(props: {
         </label>
         {props.levelCap !== undefined && s.level !== props.levelCap && (
           <button className="level-cap-btn" onClick={() => set("level", props.levelCap!)}
-            title="Set it to the level cap (your team's highest level), e.g. to see it at the next fight">
+            title="Set it to the level cap (the highest level in your planning area), e.g. to see it at the next fight">
             {s.level < props.levelCap ? "Level up" : "Set"} to Lv{props.levelCap}
           </button>
         )}
