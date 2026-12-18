@@ -1073,7 +1073,10 @@ function TrainerLoader({ onLoad, active, fainted, canFaint, onToggleFainted, dif
                 const party = t.party.map((m) => fromTrainerMon(m, playerLevel, trainerEvs, t.party));
                 onLoad(trainer, party, i, t.double);
               }}>
-                <Sprite key={mon.species} species={mon.species} />
+                <span className="sprite-holder">
+                  <Sprite key={mon.species} species={mon.species} />
+                  {mon.item && <ItemIcon key={mon.item} item={mon.item} off={false} />}
+                </span>
                 <span>{speciesLabel(mon.species)}</span>
                 <span className="muted small">{out ? "On the field" : `Lv${trainerMonLevel(mon, playerLevel)}`}</span>
               </button>
@@ -1120,6 +1123,18 @@ function evolveTo(s: Setup, k: string): Setup {
   const slot = Math.max(0, (species[s.species]?.abilities ?? []).indexOf(s.ability));
   const abilities = species[k].abilities ?? [];
   return { ...s, species: k, ability: abilities[slot] ?? abilities[0] ?? s.ability, baseAbility: undefined };
+}
+
+/** The held item's icon (PokeAPI's item sprites, loaded at runtime), or its initials if there's no picture. */
+function ItemIcon({ item, off }: { item: string; off: boolean }) {
+  const [failed, setFailed] = useState(false);
+  const name = items[item]?.name ?? item;
+  const file = item.replace(/^ITEM_/, "").toLowerCase().replace(/_/g, "-");
+  const title = `${name}${off ? " (off)" : ""}`;
+  return failed
+    ? <span className={`item-icon text${off ? " off" : ""}`} title={title}>{name.split(/[\s-]+/).map((w) => w[0]).join("").slice(0, 2)}</span>
+    : <img className={`item-icon${off ? " off" : ""}`} src={`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${file}.png`}
+        alt={name} title={title} onError={() => setFailed(true)} />;
 }
 
 // ---------- Notes ----------
@@ -1204,7 +1219,10 @@ function MonPanel(props: {
               disabled={!props.doubles && !props.spriteMenu}
               onClick={() => (props.doubles && i !== sel ? props.onSel(i) : props.spriteMenu && setSpriteMenu(spriteMenu === i ? null : i))}
               title={props.spriteMenu && (!props.doubles || i === sel) ? `${speciesLabel(m.species)}: click if it fainted` : speciesLabel(m.species)}>
-              <Sprite key={m.species} species={m.species} />
+              <span className="sprite-holder">
+                <Sprite key={m.species} species={m.species} />
+                {m.item && <ItemIcon key={m.item} item={m.item} off={!!m.itemOff} />}
+              </span>
               <span className="small">{props.doubles ? `${i ? "B" : "A"}: ` : ""}{speciesLabel(m.species)}</span>
             </button>
             {spriteMenu === i && props.spriteMenu?.(i, () => setSpriteMenu(null))}

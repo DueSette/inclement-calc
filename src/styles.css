@@ -895,3 +895,14 @@ input.evs-off { opacity: 0.4; text-decoration: line-through; }
 tr.nat-up th { color: var(--good); }
 tr.nat-down th { color: var(--foe); }
 
+
+/* Held item on the field sprite */
+.sprite-holder { position: relative; display: inline-block; line-height: 0; }
+.item-icon {
+  position: absolute; right: -4px; bottom: 0; width: 30px; height: 30px; image-rendering: pixelated;
+  background: rgba(255, 255, 255, 0.85); border-radius: 50%; border: 1px solid var(--border);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.item-icon.text { display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #333; line-height: 1; }
+.item-icon.off { filter: grayscale(1); opacity: 0.45; }
+.party-chip .item-icon { width: 22px; height: 22px; right: -6px; }
