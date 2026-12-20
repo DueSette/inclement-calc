@@ -71,6 +71,9 @@ The source builds two variants behind `REBALANCED_VERSION`, which is on in the r
 `src/data/inclement.ts` holds the types.
 
 Rules taken from the source:
+- Two-trainer battles (two trainers fighting together, each sending one Pokémon): load the first trainer in
+  doubles and add the second as "Partner trainer". As in the game, each brings at most 3 Pokémon (party slots 0-2
+  and 3-5), each AI only switches within its own three, and the AI flags are both trainers' together.
 - Every trainer team is "held item + custom moves": each level is an offset from the highest level in your party, clamped to 1–100.
 - IVs, nature and EVs come from a preset spread. The "EVs" switch applies the EVs to every trainer Pokémon
   and counts yours; off leaves EVs out on both sides. Picking a difficulty sets it the way the game does (off on Normal, on for Hard and Challenge), and you can flip it.

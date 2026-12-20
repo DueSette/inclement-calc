@@ -62,6 +62,10 @@ function InfoContent() {
           <li><b>Draining moves</b> (Drain Punch, Giga Drain...) show "heals x%" of the user's max HP next to their damage
             (Big Root: ×1.5 in Inclement; Liquid Ooze: "loses"). <b>Leech Seeded / Ingrain / Aqua Ring</b> count in
             end-of-turn HP; a seeded Pokémon's 1/8 heals the Pokémon facing it.</li>
+          <li><b>Two-trainer battles</b> (Edwardo and Flint at Fortree's gym): turn on Doubles, load the first trainer,
+            then search the second under <b>Partner trainer</b>. Each brings up to 3 Pokémon and has its own tray and slot
+            (A and B); each AI only switches to or sends in its own trainer's Pokémon, and uses both trainers' AI flags
+            together, as the game does.</li>
           <li><b>Encored</b>: pick the move it's locked into. Its other moves are struck through, the AI only picks
             that move (or switches: see below), and it won't try Encore on a Pokémon that's already Encored.</li>
           <li><b>Opponent's team</b> (bottom of its panel): click a Pokémon to send it out; <b>KO</b> or right-click

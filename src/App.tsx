@@ -93,7 +93,7 @@ function findTrainers(query: string, limit = 60) {
     .map((x) => x.o);
 }
 
-function TrainerSearch({ value, onChange }: { value: string; onChange: (k: string) => void }) {
+function TrainerSearch({ value, onChange, placeholder }: { value: string; onChange: (k: string) => void; placeholder?: string }) {
   const [query, setQuery] = useState<string | null>(null); // null = not searching: show the chosen trainer
   const [hi, setHi] = useState(0);
   const results = query === null ? [] : findTrainers(query);
@@ -101,7 +101,7 @@ function TrainerSearch({ value, onChange }: { value: string; onChange: (k: strin
   const pick = (k: string) => { onChange(k); setQuery(null); (document.activeElement as HTMLElement | null)?.blur(); };
   return (
     <div className="trainer-search">
-      <input className="wide" placeholder="Search trainers: name, class or id" value={query ?? current}
+      <input className="wide" placeholder={placeholder ?? "Search trainers: name, class or id"} value={query ?? current}
         onFocus={(e) => { setQuery(""); setHi(0); e.target.select(); }}
         onBlur={() => setQuery(null)}
         onChange={(e) => { setQuery(e.target.value); setHi(0); }}
@@ -200,6 +200,15 @@ function defaultSetup(sp: string, moveList: string[] = []): Setup {
   };
 }
 
+/** A trainer's Pokémon as built for the fight. With a partner (two-trainer battle) each brings at most 3
+ * (CreateNPCTrainerParty), the partner's from index `split` on. */
+function buildEnemyParty(trainer: string, partner: string | undefined, playerLevel: number, evsOn: boolean): { party: Setup[]; split?: number } {
+  const own = (k: string, max: number) => trainers[k].party.slice(0, max).map((m) => fromTrainerMon(m, playerLevel, evsOn, trainers[k].party));
+  if (!partner) return { party: own(trainer, 6) };
+  const a = own(trainer, 3);
+  return { party: [...a, ...own(partner, 3)], split: a.length };
+}
+
 function fromTrainerMon(mon: TrainerMon, playerLevel: number, evsOn: boolean, party: TrainerMon[]): Setup {
   return {
     ...defaultSetup(mon.species, mon.moves),
@@ -278,6 +287,9 @@ interface EnemyTrainer {
   active: [number, number];
   /** Party indexes marked as fainted: the AI won't switch to them. */
   fainted?: number[];
+  /** Two-trainer battle (Edwardo + Flint): the partner sends out slot B; its Pokémon are party[split...]. */
+  partner?: string;
+  split?: number;
 }
 
 type Ctx = Partial<MoveContext>;
@@ -538,8 +550,7 @@ export default function App() {
   useEffect(() => {
     const key = trainerKeyRef.current;
     if (!key) return;
-    const t = trainers[key];
-    const party = t.party.map((m) => fromTrainerMon(m, playerLevel, trainerEvs, t.party));
+    const { party } = buildEnemyParty(key, enemyTrainer?.partner, playerLevel, trainerEvs);
     setEnemyTrainer((et) => (et && et.trainer === key ? { ...et, party } : et));
     setEnemy((st) => {
       const et = enemyTrainer;
@@ -576,8 +587,9 @@ export default function App() {
       setEnemyTrainer({ trainer, party, active: [index, second] });
       return;
     }
-    const slot = doubles ? enemy.sel : 0;
     const same = enemyTrainer?.trainer === trainer ? enemyTrainer : null;
+    // With a partner each trainer has its own slot: A for the first trainer's Pokémon, B for the partner's.
+    const slot = same?.partner && same.split !== undefined ? (index >= same.split ? 1 : 0) : doubles ? enemy.sel : 0;
     // Same trainer: keep the party as edited, and store the outgoing Pokémon's HP, status etc. for when it returns.
     const kept = same ? [...same.party] : party;
     if (same && same.active[slot] >= 0) kept[same.active[slot]] = enemy.slots[slot];
@@ -585,7 +597,23 @@ export default function App() {
     const active: [number, number] = same ? [same.active[0], same.active[1]] : [-1, -1];
     active[slot] = index;
     if (active[1 - slot] === index) active[1 - slot] = -1;
-    setEnemyTrainer({ trainer, party: kept, active, fainted: same?.fainted ?? [] });
+    setEnemyTrainer(same ? { ...same, party: kept, active } : { trainer, party: kept, active, fainted: [] });
+  };
+  /** Two-trainer battle: add (or remove, with null) the partner who sends out slot B. */
+  const setPartner = (partner: string | null) => {
+    const et = enemyTrainer;
+    if (!et) return;
+    const { party, split } = buildEnemyParty(et.trainer, partner ?? undefined, playerLevel, trainerEvs);
+    const limit = split ?? party.length;
+    const a = et.active[0] >= 0 && et.active[0] < Math.min(limit, et.split ?? Infinity) ? et.active[0] : 0;
+    const fainted = (et.fainted ?? []).filter((i) => i < Math.min(limit, et.split ?? Infinity));
+    if (!partner || split === undefined) {
+      setEnemyTrainer({ trainer: et.trainer, party, active: [a, -1], fainted });
+      return;
+    }
+    setDoubles(true);
+    setEnemy((st) => ({ ...st, slots: [et.active[0] === a ? st.slots[0] : party[a], party[split]], sel: 0 }));
+    setEnemyTrainer({ trainer: et.trainer, partner, split, party, active: [a, split], fainted });
   };
   /** The loaded trainer sends in party[index] in the selected slot; with outFainted the one leaving is marked fainted. */
   const sendIn = (index: number, outFainted: boolean) => {
@@ -655,6 +683,7 @@ export default function App() {
             onPlayerSide={(side) => setPlayer((st) => ({ ...st, side }))} onEnemySide={(side) => setEnemy((st) => ({ ...st, side }))} />
           {enemyTrainer ? (
             <AiPanel trainer={enemyTrainer.trainer} doubles={doubles} onSendIn={sendIn}
+              trainerB={doubles ? enemyTrainer.partner : undefined} partnerStart={enemyTrainer.split}
               enemyParty={enemyTrainer.party} enemyActive={enemyTrainer.active} enemyFainted={enemyTrainer.fainted ?? []}
               enemyOnField={enemy.slots} aiSlot={eSel} onAiSlot={(i) => setEnemy((st) => ({ ...st, sel: i }))}
               players={[mine(player.slots[0]), mine(player.slots[1])]} bench={bench.map(mine)} weather={weather} weatherSource={weatherSource} terrain={terrain}
@@ -666,7 +695,7 @@ export default function App() {
               <p className="muted">Load a trainer's Pokémon in the opponent's panel to see what the AI will do.</p>
             </section>
           )}
-          <FightNotes trainer={enemyTrainer?.trainer ?? trainerKey} />
+          <FightNotes trainer={enemyTrainer?.partner ? `${enemyTrainer.trainer}+${enemyTrainer.partner}` : enemyTrainer?.trainer ?? trainerKey} />
         </div>
 
         <MonPanel title="Opponent" state={enemy} doubles={doubles} battler={eBattler}
@@ -676,9 +705,12 @@ export default function App() {
           spriteMenu={enemyTrainer ? (slot, close) => enemyTrainer.active[slot] >= 0 && !(enemyTrainer.fainted ?? []).includes(enemyTrainer.active[slot]) && (
             <FaintMenu species={enemy.slots[slot].species} party={enemyTrainer.party}
               active={enemyTrainer.active.slice(0, doubles ? 2 : 1)} fainted={enemyTrainer.fainted ?? []}
+              range={enemyTrainer.partner && enemyTrainer.split !== undefined ? (slot === 0 ? [0, enemyTrainer.split] : [enemyTrainer.split, enemyTrainer.party.length]) : undefined}
               onReplace={(j) => { sendIn(j, true); close(); }} onFaint={() => { toggleFainted(enemyTrainer.active[slot]); close(); }} onClose={close} />
           ) : undefined}
-          footer={<TrainerLoader onLoad={loadTrainerMon}
+          footer={<TrainerLoader onLoad={loadTrainerMon} doubles={doubles}
+            partner={enemyTrainer?.trainer === trainerKey ? enemyTrainer.partner : undefined}
+            split={enemyTrainer?.trainer === trainerKey ? enemyTrainer.split : undefined} setPartner={setPartner}
             active={enemyTrainer?.trainer === trainerKey ? enemyTrainer.active.slice(0, doubles ? 2 : 1) : []}
             canFaint={enemyTrainer?.trainer === trainerKey} fainted={enemyTrainer?.trainer === trainerKey ? enemyTrainer.fainted ?? [] : []}
             onToggleFainted={toggleFainted} difficulty={difficulty} setDifficulty={setDifficulty}
@@ -1051,8 +1083,13 @@ function FieldPanel(p: {
 
 // ---------- Trainer loader (opponent panel) ----------
 
-function TrainerLoader({ onLoad, active, fainted, canFaint, onToggleFainted, difficulty, setDifficulty, trainerEvs, setTrainerEvs, playerLevel, setPlayerLevel, trainer, setTrainer }: {
+function TrainerLoader({ onLoad, doubles, partner, split, setPartner, active, fainted, canFaint, onToggleFainted, difficulty, setDifficulty, trainerEvs, setTrainerEvs, playerLevel, setPlayerLevel, trainer, setTrainer }: {
   onLoad: (trainer: string, party: Setup[], index: number, isDouble: boolean) => void;
+  doubles: boolean;
+  /** Two-trainer battle partner (loaded trainer only), and where its Pokémon start in the party. */
+  partner?: string;
+  split?: number;
+  setPartner: (k: string | null) => void;
   /** Party indexes on the field. */
   active: number[];
   /** Fainted party indexes (when this trainer is the one loaded). */
@@ -1086,15 +1123,32 @@ function TrainerLoader({ onLoad, active, fainted, canFaint, onToggleFainted, dif
         </span>
         {t.double && <span className="tag">double battle</span>}
       </div>
+      {canFaint && doubles && !t.double && (
+        <div className="line partner-line">
+          <span className="muted small" title="Two trainers fighting together (like Edwardo and Flint at Fortree's gym): each sends one Pokémon and brings up to 3">
+            Partner trainer
+          </span>
+          <TrainerSearch value={partner ?? ""} onChange={(k) => setPartner(k)} placeholder="Two-trainer battle? Search the partner" />
+          {partner && <button className="icon" onClick={() => setPartner(null)} title="No partner">×</button>}
+        </div>
+      )}
+      {(partner && split !== undefined
+        ? [{ key: trainer, start: 0, mons: t.party.slice(0, split), label: `${t.class} ${t.name} · slot A` },
+           { key: partner, start: split, mons: trainers[partner].party.slice(0, 3), label: `${trainers[partner].class} ${trainers[partner].name} · slot B` }]
+        : [{ key: trainer, start: 0, mons: t.party, label: "" }]
+      ).map((g) => (
+      <div key={g.key + g.start} className="party-group">
+      {g.label && <div className="party-group-title small">{g.label}</div>}
       <div className="chips">
-        {t.party.map((mon, i) => {
+        {g.mons.map((mon, j) => {
+          const i = g.start + j;
           const out = active.includes(i), dead = fainted.includes(i);
           return (
             <div key={i} className={`party-cell${dead ? " fainted" : ""}${out ? " out" : ""}`}
               onContextMenu={(e) => { if (canFaint) { e.preventDefault(); onToggleFainted(i); } }}>
               <button className="chip party-chip" title={canFaint ? "Send out (right-click: KO)" : "Send out"} onClick={() => {
                 const party = t.party.map((m) => fromTrainerMon(m, playerLevel, trainerEvs, t.party));
-                onLoad(trainer, party, i, t.double);
+                onLoad(trainer, party, i, t.double && !partner);
               }}>
                 <span className="sprite-holder">
                   <Sprite key={mon.species} species={mon.species} />
@@ -1113,16 +1167,21 @@ function TrainerLoader({ onLoad, active, fainted, canFaint, onToggleFainted, dif
           );
         })}
       </div>
+      </div>
+      ))}
     </div>
   );
 }
 
 /** The menu on the opponent's sprite at the top: it fainted, and who replaced it. */
-function FaintMenu({ species, party, active, fainted, onReplace, onFaint, onClose }: {
+function FaintMenu({ species, party, active, fainted, range, onReplace, onFaint, onClose }: {
   species: string; party: Setup[]; active: number[]; fainted: number[];
+  /** The party indexes that can replace it (in a two-trainer battle, only its own trainer's). */
+  range?: [number, number];
   onReplace: (j: number) => void; onFaint: () => void; onClose: () => void;
 }) {
-  const left = party.map((m, j) => ({ m, j })).filter(({ j }) => !active.includes(j) && !fainted.includes(j));
+  const left = party.map((m, j) => ({ m, j }))
+    .filter(({ j }) => !active.includes(j) && !fainted.includes(j) && (!range || (j >= range[0] && j < range[1])));
   return (
     <div className="party-menu" onMouseLeave={onClose}>
       <div className="small"><b>{speciesLabel(species)} fainted?</b>{left.length ? " Click who replaced it:" : " It was the last one."}</div>
@@ -1198,10 +1257,10 @@ function FightNotes({ trainer }: { trainer: string }) {
     setNotes(next);
     localStorage.setItem(NOTES_KEY, JSON.stringify(next));
   };
-  const t = trainers[trainer];
+  const names = trainer.split("+").map((k) => trainers[k]).filter(Boolean).map((t) => `${t.class} ${t.name}`);
   return (
     <section className="panel notes">
-      <h2>Notes{t ? `: ${t.class} ${t.name}` : ""}</h2>
+      <h2>Notes{names.length ? `: ${names.join(" & ")}` : ""}</h2>
       <textarea value={text} onChange={(e) => write(e.target.value)} rows={5}
         placeholder="Your plan for this fight: leads, threats, what to switch into..." />
       <div className="muted small">Saved in this browser, one note per trainer.</div>

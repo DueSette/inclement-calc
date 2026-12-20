@@ -100,3 +100,23 @@ test("Encore: an Encored AI Pokémon only uses the move it is locked into", () =
   // It may also switch out (Encored: 50%), but never picks another move.
   for (const c of picked) assert.equal(c.choice.kind === "move" && c.choice.move, locked);
 });
+
+test("two-trainer battle: each trainer only sends in its own Pokémon (party slots 0-2 and 3-5)", async () => {
+  const { predictReplacement } = await import("./main.ts");
+  const p = mon("SPECIES_SWAMPERT", 40, "ABILITY_TORRENT", ["MOVE_EARTHQUAKE", "MOVE_SURF"]);
+  const a = trainerParty("TRAINER_EDWARDO", 40).slice(0, 3), b = trainerParty("TRAINER_FLINT", 40).slice(0, 3);
+  const sc: Scenario = {
+    doubles: true,
+    player: { party: [p, { ...p }], active: [0, 1], side: {} },
+    enemy: { party: [...a, ...b], active: [0, 3], side: {}, trainer: "TRAINER_EDWARDO", trainerB: "TRAINER_FLINT" },
+    weather: "none", weatherSource: "move", terrain: "none",
+    knowledge: [{ abilityKnown: false, itemKnown: false, seenMoves: [] }, { abilityKnown: false, itemKnown: false, seenMoves: [] }],
+  };
+  const forA = predictReplacement(() => buildState(sc), 1, NO_TIME_LIMIT);
+  const forB = predictReplacement(() => buildState(sc), 3, NO_TIME_LIMIT);
+  assert.ok(forA.length && forA.every((x) => x.partyIndex >= 1 && x.partyIndex <= 2), JSON.stringify(forA));
+  assert.ok(forB.length && forB.every((x) => x.partyIndex >= 4 && x.partyIndex <= 5), JSON.stringify(forB));
+  // And the turn prediction runs with both trainers' flags.
+  const r = predictTurn(() => buildState(sc), 3, NO_TIME_LIMIT);
+  assert.ok(Math.abs(r.choices.reduce((t, c) => t + c.p, 0) - 1) < 1e-6);
+});

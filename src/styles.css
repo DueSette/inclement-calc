@@ -931,3 +931,8 @@ tr.nat-down th { color: var(--foe); }
 .def-badge.mid { background: #c7d84a; color: #202010; }
 .def-badge.heavy { background: #f5a442; color: #2a1500; }
 .def-badge.ko { background: var(--foe); color: #fff; }
+
+/* Two-trainer battle */
+.partner-line { align-items: center; gap: 0.4rem; }
+.partner-line .trainer-search { flex: 1; }
+.party-group-title { font-weight: 700; color: var(--foe); margin: 0.4rem 0 0.1rem; }

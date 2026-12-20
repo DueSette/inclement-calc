@@ -41,7 +41,8 @@ export interface ScenarioSide {
 export interface Scenario {
   doubles: boolean;
   player: ScenarioSide;
-  enemy: ScenarioSide & { trainer: string };
+  /** trainerB: the partner in a two-trainer battle (BATTLE_TYPE_TWO_OPPONENTS): party slots 3-5 are its. */
+  enemy: ScenarioSide & { trainer: string; trainerB?: string };
   weather: WeatherKind;
   weatherSource: WeatherSource;
   terrain: Terrain;
@@ -229,7 +230,7 @@ export function buildState(sc: Scenario): BattleState {
   const lastMoves = sc.lastMoves ?? ["MOVE_NONE", "MOVE_NONE", "MOVE_NONE", "MOVE_NONE"];
   return {
     battleMons, battlersCount: count, absentBattlerFlags: absent,
-    battleTypeFlags: C.BATTLE_TYPE_TRAINER | (sc.doubles ? C.BATTLE_TYPE_DOUBLE : 0),
+    battleTypeFlags: C.BATTLE_TYPE_TRAINER | (sc.doubles ? C.BATTLE_TYPE_DOUBLE : 0) | (sc.enemy.trainerB ? C.BATTLE_TYPE_TWO_OPPONENTS : 0),
     battleTurnCounter: sc.battleTurn ?? 1,
     statuses3: [0, 0, 0, 0], statuses4: [0, 0, 0, 0], disableStructs,
     protectStructs: [0, 1, 2, 3].map(emptyProtect),
@@ -246,8 +247,9 @@ export function buildState(sc: Scenario): BattleState {
     lastResultingMoves: [...lastMoves], chosenMoveByBattler: ["MOVE_NONE", "MOVE_NONE", "MOVE_NONE", "MOVE_NONE"],
     lockedMoves: ["MOVE_NONE", "MOVE_NONE", "MOVE_NONE", "MOVE_NONE"], battlerPartyIndexes: partyIdx,
     playerParty, enemyParty, resourceFlags: [0, 0, 0, 0], battleStruct: emptyBattleStruct(), history,
-    ai: emptyAiThinking(trainerAiFlags(sc.enemy.trainer, sc.doubles)),
-    trainerA: sc.enemy.trainer, trainerB: "", battlerAttacker: 1, battlerTarget: 0, activeBattler: 1, battlerAI: 1,
+    // Two opponents: both trainers' flags together (BattleAI_SetupFlags), and doubles behaviour.
+    ai: emptyAiThinking((trainerAiFlags(sc.enemy.trainer, sc.doubles || !!sc.enemy.trainerB) | (sc.enemy.trainerB ? trainerAiFlags(sc.enemy.trainerB, true) : 0)) >>> 0),
+    trainerA: sc.enemy.trainer, trainerB: sc.enemy.trainerB ?? "", battlerAttacker: 1, battlerTarget: 0, activeBattler: 1, battlerAI: 1,
     currentMove: "MOVE_NONE", moveResultFlags: 0, rng: new Rng(),
   };
 }

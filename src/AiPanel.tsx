@@ -27,6 +27,9 @@ export interface AiPanelProps {
   onAiSlot: (i: number) => void;
   /** Put a party member on the field (outFainted: the one there now fainted). */
   onSendIn?: (partyIndex: number, outFainted: boolean) => void;
+  /** Two-trainer battle: the partner (slot B's trainer) and where its Pokémon start in enemyParty. */
+  trainerB?: string;
+  partnerStart?: number;
   players: [Setup, Setup];
   /** Your other party members (not on the field, not dead). */
   bench?: Setup[];
@@ -85,13 +88,25 @@ export function AiPanel(props: AiPanelProps) {
     return { ...k, seen: k.seen.filter((m) => own.includes(m)), lastMove: own.includes(k.lastMove) ? k.lastMove : "" };
   });
 
+  // Two-trainer battle: the game puts the first trainer's Pokémon in party slots 0-2 and the partner's in 3-5
+  // (CreateNPCTrainerParty), and each AI only looks at its own three (GetAIPartyIndexes). Our party has the
+  // partner's from partnerStart on, so indexes are mapped both ways; empty slots are fainted stand-ins.
+  const split = props.trainerB ? props.partnerStart ?? props.enemyParty.length : undefined;
+  const toSc = (i: number) => (split === undefined || i < split ? i : i - split + 3);
+  const fromSc = (j: number) => (split === undefined || j < 3 ? j : j - 3 + split);
+  const isRealSc = (j: number) => j >= 0 && (split === undefined ? j < props.enemyParty.length : j < 3 ? j < split : fromSc(j) < props.enemyParty.length);
   const { scenario, enemyParty } = useMemo(() => {
     // The trainer's party, with the Pokémon on the field as edited on the page.
-    const party = props.enemyParty.map(toScenarioMon);
-    for (const i of props.enemyFainted) if (party[i]) party[i] = { ...party[i], hp: 0 };
+    let party = props.enemyParty.map(toScenarioMon);
+    if (split !== undefined) {
+      const own = party.slice(0, split);
+      while (own.length < 3) own.push({ ...party[0], hp: 0 });
+      party = [...own, ...party.slice(split)];
+    }
+    for (const i of props.enemyFainted) if (party[toSc(i)]) party[toSc(i)] = { ...party[toSc(i)], hp: 0 };
     const active: number[] = [];
     for (let slot = 0; slot < nSlots; slot++) {
-      let idx = props.enemyActive[slot];
+      let idx = props.enemyActive[slot] < 0 ? -1 : toSc(props.enemyActive[slot]);
       if (idx < 0 || idx >= party.length) {
         party.push(toScenarioMon(props.enemyOnField[slot]));
         idx = party.length - 1;
@@ -111,7 +126,7 @@ export function AiPanel(props: AiPanelProps) {
     const sc: Scenario = {
       doubles: props.doubles,
       player: { party: [...playerSlots, ...(props.bench ?? [])].slice(0, 6).map(toScenarioMon), active: playerSlots.map((_, i) => i), side: props.playerSide },
-      enemy: { party, active, side: props.enemySide, trainer: props.trainer },
+      enemy: { party, active, side: props.enemySide, trainer: props.trainer, trainerB: props.trainerB },
       weather: props.weather, weatherSource: props.weatherSource, terrain: props.terrain,
       trickRoom: props.trickRoom, gravity: props.gravity,
       knowledge: knowledge.map((k) => ({ abilityKnown: k.abilityKnown, itemKnown: k.itemKnown, seenMoves: k.seen })),
@@ -143,6 +158,10 @@ export function AiPanel(props: AiPanelProps) {
   }, [scenario, aiBattler]);
 
   const t = trainers[props.trainer];
+  const tB = props.trainerB ? trainers[props.trainerB] : undefined;
+  // Slot B belongs to the partner in a two-trainer battle.
+  const owner = tB && aiSlot === 1 ? tB : t;
+  const flagNames = [...new Set([...(t?.aiFlags ?? []), ...(tB?.aiFlags ?? [])])];
   const aiMon = props.enemyOnField[aiSlot];
   const targetName = (b: number) =>
     b === aiBattler ? "itself" : b % 2 === 1 ? `its partner ${speciesLabel(props.enemyOnField[b === 1 ? 0 : 1].species)}` : `your ${speciesLabel(props.players[b === 0 ? 0 : 1].species)}`;
@@ -167,7 +186,7 @@ export function AiPanel(props: AiPanelProps) {
   const p = result.prediction;
   return (
     <section className="panel ai">
-      <h2>What will {t?.name ?? "the AI"}'s {speciesLabel(aiMon.species)} do?</h2>
+      <h2>What will {owner?.name ?? "the AI"}'s {speciesLabel(aiMon.species)} do?</h2>
       {props.doubles && (
         <Segmented value={String(aiSlot)} onChange={(v) => props.onAiSlot(Number(v))}
           options={props.enemyOnField.map((m, i) => ({ value: String(i), label: `${i ? "B" : "A"}: ${speciesLabel(m.species)}` }))} />
@@ -179,9 +198,9 @@ export function AiPanel(props: AiPanelProps) {
           <table className="odds">
             <tbody>
               {mergeRows(p.choices.map((c) => ({ text: choiceText(c.choice), p: c.p, sw: c.choice.kind === "switch" ? c.choice.partyIndex : -1 }))).map((c, i) => (
-                <tr key={i} className={c.sw >= 0 && c.sw < props.enemyParty.length && props.onSendIn ? "clickable" : ""}
-                  title={c.sw >= 0 && c.sw < props.enemyParty.length ? "Click when it switches: puts it on the field" : undefined}
-                  onClick={() => c.sw >= 0 && c.sw < props.enemyParty.length && props.onSendIn?.(c.sw, false)}>
+                <tr key={i} className={isRealSc(c.sw) && props.onSendIn ? "clickable" : ""}
+                  title={isRealSc(c.sw) ? "Click when it switches: puts it on the field" : undefined}
+                  onClick={() => isRealSc(c.sw) && props.onSendIn?.(fromSc(c.sw), false)}>
                   <td className="bar-cell">
                     <span className="bar" style={{ width: `${Math.max(2, c.p * 100)}%` }} />
                     <span className="bar-label">{pct(c.p)}</span>
@@ -207,8 +226,8 @@ export function AiPanel(props: AiPanelProps) {
                     const m = enemyParty[r.partyIndex];
                     return m && (
                       <button key={r.partyIndex} className="next-mon" title={`Lv${m.level}: click when ${speciesLabel(aiMon.species)} faints to send this one in`}
-                        disabled={r.partyIndex >= props.enemyParty.length || !props.onSendIn}
-                        onClick={() => props.onSendIn?.(r.partyIndex, true)}>
+                        disabled={!isRealSc(r.partyIndex) || !props.onSendIn}
+                        onClick={() => props.onSendIn?.(fromSc(r.partyIndex), true)}>
                         <Sprite key={m.species} species={m.species} />
                         <span>{speciesLabel(m.species)}</span>
                         {result.replacement!.length > 1 && <span className="muted small">{pct(r.p)}</span>}
@@ -277,7 +296,7 @@ export function AiPanel(props: AiPanelProps) {
         );
       })}
       <p className="muted small">
-        AI flags: {t?.aiFlags.map((f) => f.replace("AI_FLAG_", "").toLowerCase().replaceAll("_", " ")).join(", ")}.
+        AI flags{tB ? ` (${t?.name} and ${tB.name} together, as the game does)` : ""}: {flagNames.map((f) => f.replace("AI_FLAG_", "").toLowerCase().replaceAll("_", " ")).join(", ")}.
         No Inclement trainer carries bag items, so the AI never uses Potions or X items.
       </p>
     </section>
