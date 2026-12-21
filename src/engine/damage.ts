@@ -8,7 +8,7 @@
 // Doubles: partner abilities (Battery, Power Spot, Steely Spirit, Plus/Minus, Flower Gift, Friend Guard) apply
 // when the battle gives the allies; spread moves get 0.75x.
 
-import { items, meta, moves, species as allSpecies, typeChart, type Move } from "../data/inclement.ts";
+import { items, meta, moves, species as allSpecies, typeChartFor, type Move } from "../data/inclement.ts";
 import type { Battle, Battler, MoveContext } from "./battle.ts";
 import { applyModifier, div, mulModifier, percentToModifier, uq } from "./fixed.ts";
 import { STAT_STAGE_RATIOS } from "./stats.ts";
@@ -297,8 +297,9 @@ export function calculateDamage(battle: Battle, moveId: string, ctx: MoveContext
   }
 
   // --- CalcTypeEffectivenessMultiplier ---
+  const chart = typeChartFor(field.inverse);
   const mulByTypeEffectiveness = (modifier: number, type: string, defType: string): number => {
-    let mod = uq(typeChart[type][defType]);
+    let mod = uq(chart[type][defType]);
     if (mod === 0 && holdEffect(def) === "HOLD_EFFECT_RING_TARGET") mod = uq(1);
     else if ((type === "Fighting" || type === "Normal") && defType === "Ghost" && def.foresight && mod === 0) mod = uq(1);
     else if ((type === "Fighting" || type === "Normal") && defType === "Ghost" && atkAbility === "ABILITY_SCRAPPY" && mod === 0)

@@ -8,6 +8,7 @@ import itemsJson from "../../data-source/generated/inclement/items.json" with { 
 import learnsetsJson from "../../data-source/generated/inclement/learnsets.json" with { type: "json" };
 import trainersJson from "../../data-source/generated/inclement/trainers.json" with { type: "json" };
 import typeChartJson from "../../data-source/generated/inclement/typechart.json" with { type: "json" };
+import inverseTypeChartJson from "../../data-source/generated/inclement/typechart-inverse.json" with { type: "json" };
 import metaJson from "../../data-source/generated/inclement/meta.json" with { type: "json" };
 
 export type StatId = "hp" | "atk" | "def" | "spa" | "spd" | "spe";
@@ -114,6 +115,9 @@ export const learnsets = learnsetsJson as unknown as Record<string, [number, str
 export const trainers = trainersJson as Record<string, Trainer>;
 /** typeChart[attackingType][defendingType] = multiplier. */
 export const typeChart = typeChartJson as Record<string, Record<string, number>>;
+/** The chart in an inverse battle (sInverseTypeEffectivenessTable, used when B_FLAG_INVERSE_BATTLE is set). */
+export const inverseTypeChart = inverseTypeChartJson as Record<string, Record<string, number>>;
+export const typeChartFor = (inverse?: boolean) => (inverse ? inverseTypeChart : typeChart);
 export const meta = metaJson;
 
 /** Level of a trainer's Pokémon, as CreateNPCTrainerParty works it out. */

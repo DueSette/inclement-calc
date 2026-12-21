@@ -7,7 +7,7 @@
 //               Not for Magic Guard or Heavy-Duty Boots; flying Pokémon are hit.
 // Toxic Spikes and Sticky Web do no damage (they poison / lower Speed); the AI still sees them.
 
-import { items, species as allSpecies, typeChart } from "../data/inclement.ts";
+import { items, species as allSpecies, typeChartFor } from "../data/inclement.ts";
 import type { Battler, Field, Side } from "./battle.ts";
 
 export interface HazardDamage {
@@ -46,8 +46,9 @@ export function entryHazardDamage(b: Battler, side: Side, field: Field): HazardD
     out.parts.push(layers === 1 ? "1 layer of Spikes" : `${layers} layers of Spikes`);
   }
   if (side.stealthRock) {
-    let mult = typeChart.Rock[type1];
-    if (type2 !== type1) mult *= typeChart.Rock[type2];
+    const rock = typeChartFor(field.inverse).Rock;
+    let mult = rock[type1];
+    if (type2 !== type1) mult *= rock[type2];
     const divisor = ({ 0.25: 32, 0.5: 16, 1: 8, 2: 4, 4: 2 } as Record<number, number>)[mult];
     if (divisor) {
       out.damage += Math.max(1, Math.floor(maxHP / divisor));

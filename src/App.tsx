@@ -294,7 +294,10 @@ interface EnemyTrainer {
 }
 
 type Ctx = Partial<MoveContext>;
-type Rooms = Pick<Field, "trickRoom" | "gravity" | "magicRoom" | "wonderRoom">;
+type Rooms = Pick<Field, "trickRoom" | "gravity" | "magicRoom" | "wonderRoom" | "inverse">;
+/** Trainers fought as an inverse battle. In the source only Tate & Liza's first party is marked "Inverse Battle!"
+ * (trainer_parties.h); the flag itself (FLAG_SYS_INVERSE_BATTLE) is set by map scripts, which we don't have. */
+const INVERSE_TRAINERS = new Set(["TRAINER_TATE_AND_LIZA_1"]);
 const ctxOf = (s: Setup): Ctx => ({ damageTaken: s.damageTaken || undefined, beatUpParty: s.party });
 
 // ---------- App ----------
@@ -580,6 +583,8 @@ export default function App() {
   const bench = plannedOf(box).slice(0, PARTY_SIZE).filter((e) => !activeIds.has(e.id)).map((e) => e.setup);
 
   const loadTrainerMon = (trainer: string, party: Setup[], index: number, isDouble: boolean) => {
+    // A new opponent: inverse on for the trainers known to fight that way, off otherwise (you can still flip it).
+    if (enemyTrainer?.trainer !== trainer) setRooms((r) => ({ ...r, inverse: INVERSE_TRAINERS.has(trainer) }));
     if (isDouble && party.length >= 2 && !(enemyTrainer?.trainer === trainer && doubles)) {
       // First load from a double-battle trainer: send out the clicked Pokémon with a partner.
       const second = index === 0 ? 1 : 0;
@@ -688,7 +693,7 @@ export default function App() {
               enemyParty={enemyTrainer.party} enemyActive={enemyTrainer.active} enemyFainted={enemyTrainer.fainted ?? []}
               enemyOnField={enemy.slots} aiSlot={eSel} onAiSlot={(i) => setEnemy((st) => ({ ...st, sel: i }))}
               players={[mine(player.slots[0]), mine(player.slots[1])]} bench={bench.map(mine)} weather={weather} weatherSource={weatherSource} terrain={terrain}
-              trickRoom={rooms.trickRoom} gravity={rooms.gravity}
+              trickRoom={rooms.trickRoom} gravity={rooms.gravity} inverse={rooms.inverse}
               playerSide={player.side} enemySide={enemy.side} />
           ) : (
             <section className="panel">
@@ -1020,7 +1025,7 @@ function FieldPanel(p: {
   return (
     <section className="panel field">
       <h2>Field</h2>
-      <FieldScene weather={p.weather} terrain={p.terrain} trickRoom={!!p.rooms.trickRoom} />
+      <FieldScene weather={p.weather} terrain={p.terrain} trickRoom={!!p.rooms.trickRoom} inverse={!!p.rooms.inverse} />
       <Segmented value={p.doubles ? "d" : "s"} onChange={(v) => p.setDoubles(v === "d")}
         options={[{ value: "s", label: "Singles" }, { value: "d", label: "Doubles" }]} />
       <Segmented value={p.weather} onChange={(v) => p.setWeather(v as WeatherKind)}
@@ -1045,6 +1050,9 @@ function FieldPanel(p: {
         {room("gravity", "Gravity")}
         {room("magicRoom", "Magic Room")}
         {room("wonderRoom", "Wonder Room")}
+        <span title="The type chart turned around: super effective becomes not very effective and the other way round, and immunities become weaknesses (Tate & Liza turn this on by themselves)">
+          {room("inverse", "Inverse battle")}
+        </span>
       </div>
       <h3 className="hazards-title">Entry hazards</h3>
       <div className="hazard-split">

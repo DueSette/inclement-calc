@@ -326,3 +326,24 @@ test("end of turn: Leech Seed heals the seeder (Big Root ×1.5), Liquid Ooze hur
   assert.deepEqual(endOfTurn({ ...b, leechFrom: { hp: 20, liquidOoze: true } }, f, []).steps(1), [20]);
   assert.deepEqual(endOfTurn({ ...b, rooted: true, aquaRing: true }, f, []).steps(1), [-10, -10]);
 });
+
+// ---------- Inverse battles (sInverseTypeEffectivenessTable, B_FLAG_INVERSE_BATTLE) ----------
+
+test("inverse battle: the chart turns around, immunities become weaknesses, Ground still misses fliers", async () => {
+  const { entryHazardDamage } = await import("./hazards.ts");
+  const eff = (atk: Battler, def: Battler, move: string, inverse: boolean) => calculateDamage(battle(atk, def, { inverse }), move).effectiveness;
+  const charizard = mon("SPECIES_CHARIZARD", "ABILITY_BLAZE"), blastoise = mon("SPECIES_BLASTOISE", "ABILITY_TORRENT");
+  // Fire on Water: 0.5x normally, 2x inverse; Water on Fire/Flying the other way round.
+  assert.equal(eff(charizard, blastoise, "MOVE_FLAMETHROWER", false), 0.5);
+  assert.equal(eff(charizard, blastoise, "MOVE_FLAMETHROWER", true), 2);
+  assert.equal(eff(blastoise, charizard, "MOVE_SURF", true), 0.5);
+  // Normal on Ghost: immune normally, 2x inverse.
+  const gengar = mon("SPECIES_GENGAR", "ABILITY_CURSED_BODY");
+  assert.equal(eff(mon("SPECIES_TAUROS", "ABILITY_INTIMIDATE"), gengar, "MOVE_BODY_SLAM", false), 0);
+  assert.equal(eff(mon("SPECIES_TAUROS", "ABILITY_INTIMIDATE"), gengar, "MOVE_BODY_SLAM", true), 2);
+  // Ground on a Flying type: the IsBattlerGrounded check is outside the chart, so still no effect.
+  assert.equal(eff(mon("SPECIES_GARCHOMP", "ABILITY_ROUGH_SKIN"), charizard, "MOVE_EARTHQUAKE", true), 0);
+  // Stealth Rock reads the inverse chart too: Charizard takes 1/32 instead of 1/2.
+  const f = { ...calm, inverse: true };
+  assert.equal(entryHazardDamage({ ...charizard, stats: { ...charizard.stats, hp: 160 }, hp: 160 }, { stealthRock: true }, f).damage, 5);
+});

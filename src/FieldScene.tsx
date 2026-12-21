@@ -309,7 +309,7 @@ const TERRAIN_LAYERS: Partial<Record<Terrain, (w: number, h: number) => Layer>> 
   electric: electricLayer, grassy: grassyLayer, misty: mistyLayer, psychic: psychicLayer,
 };
 
-export function FieldScene({ weather, terrain, trickRoom }: { weather: WeatherKind; terrain: Terrain; trickRoom: boolean }) {
+export function FieldScene({ weather, terrain, trickRoom, inverse }: { weather: WeatherKind; terrain: Terrain; trickRoom: boolean; inverse?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -353,9 +353,9 @@ export function FieldScene({ weather, terrain, trickRoom }: { weather: WeatherKi
   }, [weather, terrain]);
 
   return (
-    <div className={`field-scene w-${weather} t-${terrain}${trickRoom ? " tr" : ""}`}>
+    <div className={`field-scene w-${weather} t-${terrain}${trickRoom ? " tr" : ""}${inverse ? " inverse" : ""}`}>
       <canvas ref={ref} className="scene-canvas" aria-hidden="true" />
-      <span className="scene-label">{[WEATHER_LABEL[weather], TERRAIN_LABEL[terrain], trickRoom ? "Trick Room" : ""].filter(Boolean).join(" · ")}</span>
+      <span className="scene-label">{[WEATHER_LABEL[weather], TERRAIN_LABEL[terrain], trickRoom ? "Trick Room" : "", inverse ? "⇄ Inverse" : ""].filter(Boolean).join(" · ")}</span>
     </div>
   );
 }

@@ -47,6 +47,8 @@ export interface Scenario {
   weatherSource: WeatherSource;
   terrain: Terrain;
   trickRoom?: boolean;
+  /** Inverse battle (B_FLAG_INVERSE_BATTLE). */
+  inverse?: boolean;
   gravity?: boolean;
   /** What the AI has seen of each player battler on the field (index = position in player.active). */
   knowledge: { abilityKnown: boolean; itemKnown: boolean; seenMoves: string[] }[];
@@ -237,6 +239,7 @@ export function buildState(sc: Scenario): BattleState {
     sideStatuses: [sideBits(sc.player.side), sideBits(sc.enemy.side)],
     sideTimers: [sideTimer(sc.player.side), sideTimer(sc.enemy.side)],
     fieldStatuses,
+    inverseBattle: !!sc.inverse,
     fieldTimers: { mudSportTimer: 0, waterSportTimer: 0, wonderRoomTimer: 0, magicRoomTimer: 0,
       trickRoomTimer: sc.trickRoom ? 5 : 0, terrainTimer: sc.terrain !== "none" ? 5 : 0,
       gravityTimer: sc.gravity ? 5 : 0, fairyLockTimer: 0 },

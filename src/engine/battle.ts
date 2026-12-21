@@ -94,6 +94,8 @@ export interface Field {
   wonderRoom?: boolean;
   ionDeluge?: boolean;
   doubles?: boolean;
+  /** Inverse battle: the type chart is turned around (Fire beats Water, immunities become weaknesses). */
+  inverse?: boolean;
 }
 
 /** Things that depend on the turn order or earlier turns. All default to "no". */

@@ -62,6 +62,10 @@ function InfoContent() {
           <li><b>Draining moves</b> (Drain Punch, Giga Drain...) show "heals x%" of the user's max HP next to their damage
             (Big Root: ×1.5 in Inclement; Liquid Ooze: "loses"). <b>Leech Seeded / Ingrain / Aqua Ring</b> count in
             end-of-turn HP; a seeded Pokémon's 1/8 heals the Pokémon facing it.</li>
+          <li><b>Inverse battle</b> (Field panel): the game's inverse type chart, so super effective and not very
+            effective swap and immunities become weaknesses. It covers damage, Stealth Rock and the AI. As in Inclement,
+            Flying types and Levitate still dodge Ground moves, since that check isn't part of the chart. It turns on by
+            itself for Tate &amp; Liza's first fight and off when you load another trainer.</li>
           <li><b>Two-trainer battles</b> (Edwardo and Flint at Fortree's gym): turn on Doubles, load the first trainer,
             then search the second under <b>Partner trainer</b>. Each brings up to 3 Pokémon and has its own tray and slot
             (A and B); each AI only switches to or sends in its own trainer's Pokémon, and uses both trainers' AI flags

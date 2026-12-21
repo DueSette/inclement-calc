@@ -38,6 +38,7 @@ export interface AiPanelProps {
   terrain: Scenario["terrain"];
   playerSide: Side;
   trickRoom?: boolean;
+  inverse?: boolean;
   gravity?: boolean;
   enemySide: Side;
 }
@@ -128,7 +129,7 @@ export function AiPanel(props: AiPanelProps) {
       player: { party: [...playerSlots, ...(props.bench ?? [])].slice(0, 6).map(toScenarioMon), active: playerSlots.map((_, i) => i), side: props.playerSide },
       enemy: { party, active, side: props.enemySide, trainer: props.trainer, trainerB: props.trainerB },
       weather: props.weather, weatherSource: props.weatherSource, terrain: props.terrain,
-      trickRoom: props.trickRoom, gravity: props.gravity,
+      trickRoom: props.trickRoom, gravity: props.gravity, inverse: props.inverse,
       knowledge: knowledge.map((k) => ({ abilityKnown: k.abilityKnown, itemKnown: k.itemKnown, seenMoves: k.seen })),
       lastMoves,
       encored,

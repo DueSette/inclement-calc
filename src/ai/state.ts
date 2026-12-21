@@ -233,6 +233,8 @@ export interface BattleState {
   sideStatuses: number[]; // 2
   sideTimers: SideTimer[]; // 2
   fieldStatuses: number;
+  /** FlagGet(B_FLAG_INVERSE_BATTLE): an event flag, not battle state, but GetTypeModifier reads it. */
+  inverseBattle?: boolean;
   fieldTimers: FieldTimer;
   battleWeather: number;
   wishFutureKnock: WishFutureKnock;

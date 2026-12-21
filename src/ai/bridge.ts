@@ -6,7 +6,7 @@
 // current action (turn order, the move being executed, effects recorded during the turn) see the state left
 // over from the previous turn. Where the state does not carry that, the choice made is documented in place.
 
-import { items, meta, species as allSpecies, typeChart } from "../data/inclement.ts";
+import { items, meta, species as allSpecies, typeChartFor } from "../data/inclement.ts";
 import type { Battle, Battler, Field, MoveContext, Side, Status, WeatherKind, WeatherSource } from "../engine/battle.ts";
 import { calculateDamage, speedStat } from "../engine/damage.ts";
 import { mulModifier, uq } from "../engine/fixed.ts";
@@ -875,8 +875,8 @@ export function GetInverseCritChance(battlerAtk: number, battlerDef: number, mov
 
 // ---------- Type effectiveness (battle_util.c) ----------
 
-/** GetTypeModifier: the type chart as a 4.12 modifier (B_FLAG_INVERSE_BATTLE is off). */
-export const GetTypeModifier = (atkType: string, defType: string): number => uq(typeChart[atkType]?.[defType] ?? 1);
+/** GetTypeModifier: the type chart as a 4.12 modifier; the inverse one when FlagGet(B_FLAG_INVERSE_BATTLE). */
+export const GetTypeModifier = (atkType: string, defType: string): number => uq(typeChartFor(G.inverseBattle)[atkType]?.[defType] ?? 1);
 
 /** MulByTypeEffectiveness. Not modelled: RecordItemEffectBattle / RecordAbilityBattle (AI history). */
 function MulByTypeEffectiveness(modifier: number, move: string, moveType: string, battlerDef: number, defType: string,
@@ -1142,6 +1142,7 @@ export function engineField(): Field {
     wonderRoom: !!(f & C.STATUS_FIELD_WONDER_ROOM),
     ionDeluge: !!(f & C.STATUS_FIELD_ION_DELUGE),
     doubles: IsDoubleBattle(),
+    inverse: !!G.inverseBattle,
   };
 }
 
@@ -1208,7 +1209,7 @@ function stateKey(): string {
   return JSON.stringify([
     G.battleMons, G.statuses3, G.statuses4, G.resourceFlags, G.disableStructs, G.protectStructs, G.sideStatuses,
     G.fieldStatuses, G.battleWeather, G.lastMoves, G.lastLandedMoves, G.lastHitBy, G.battleStruct.dynamicMoveType,
-    G.battlerAttacker, G.battlerTarget, G.currentMove, G.battleTurnCounter,
+    G.battlerAttacker, G.battlerTarget, G.currentMove, G.battleTurnCounter, G.inverseBattle,
   ]);
 }
 

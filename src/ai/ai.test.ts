@@ -120,3 +120,14 @@ test("two-trainer battle: each trainer only sends in its own Pokémon (party slo
   const r = predictTurn(() => buildState(sc), 3, NO_TIME_LIMIT);
   assert.ok(Math.abs(r.choices.reduce((t, c) => t + c.p, 0) - 1) < 1e-6);
 });
+
+test("inverse battle: the AI's type checks use the inverse chart", async () => {
+  const { GetTypeModifier } = await import("./bridge.ts");
+  const { setState } = await import("./state.ts");
+  const sc = scenario(mon("SPECIES_BLASTOISE", 50, "ABILITY_TORRENT", ["MOVE_SURF"]), "TRAINER_ROXANNE_1", 50);
+  setState(buildState(sc));
+  assert.equal(GetTypeModifier("Fire", "Water"), 2048);
+  setState(buildState({ ...sc, inverse: true }));
+  assert.equal(GetTypeModifier("Fire", "Water"), 8192);
+  assert.equal(GetTypeModifier("Normal", "Ghost"), 8192);
+});

@@ -313,19 +313,25 @@ for (const [k, t] of Object.entries(trainerTable)) {
 
 {
   const src = loadC(join(SRC, "src/battle_util.c"), defines);
-  const m = src.match(/sTypeEffectivenessTable\[[^\]]*\]\[[^\]]*\]\s*=\s*\{([\s\S]*?)\n\};/);
-  const rows = [...m[1].matchAll(/\{([^}]*)\}/g)].map((r) =>
-    [...r[1].matchAll(/X\(([\d.]+)\)/g)].map((x) => Number(x[1])),
-  );
+  const chartRows = (name) => {
+    const m = src.match(new RegExp(name + "\\[[^\\]]*\\]\\[[^\\]]*\\]\\s*=\\s*\\{([\\s\\S]*?)\\n\\};"));
+    return [...m[1].matchAll(/\{([^}]*)\}/g)].map((r) => [...r[1].matchAll(/X\(([\d.]+)\)/g)].map((x) => Number(x[1])));
+  };
+  const rows = chartRows("sTypeEffectivenessTable");
+  // Inverse battles (B_FLAG_INVERSE_BATTLE): GetTypeModifier reads this table instead.
+  const inverseRows = chartRows("sInverseTypeEffectivenessTable");
   const typeConsts = [...defines.values.keys()]
     .filter((n) => /^TYPE_[A-Z]+$/.test(n) && n !== "TYPE_NONE")
     .map((n) => [n, num(n)])
     .filter(([, v]) => v < rows.length)
     .sort((a, b) => a[1] - b[1]);
-  var typeChart = {};
+  var typeChart = {}, inverseTypeChart = {};
   for (const [atk, ai] of typeConsts) {
     typeChart[title(atk, "TYPE_")] = Object.fromEntries(
       typeConsts.map(([def, di]) => [title(def, "TYPE_"), rows[ai][di]]),
+    );
+    inverseTypeChart[title(atk, "TYPE_")] = Object.fromEntries(
+      typeConsts.map(([def, di]) => [title(def, "TYPE_"), inverseRows[ai][di]]),
     );
   }
 
@@ -378,6 +384,7 @@ write("items.json", items);
 write("learnsets.json", learnsets);
 write("trainers.json", trainers);
 write("typechart.json", typeChart);
+write("typechart-inverse.json", inverseTypeChart);
 
 // Numeric constants the AI port uses (status bits, side/field flags, AI flags, battle config...).
 for (const h of ["include/battle.h", "include/battle_ai_util.h", "include/battle_ai_main.h"]) {

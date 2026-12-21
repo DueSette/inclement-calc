@@ -71,6 +71,9 @@ The source builds two variants behind `REBALANCED_VERSION`, which is on in the r
 `src/data/inclement.ts` holds the types.
 
 Rules taken from the source:
+- Inverse battles: the "Inverse battle" switch uses the game's `sInverseTypeEffectivenessTable` for damage,
+  Stealth Rock and the AI. Ground still misses Flying types and Levitate (that check is outside the chart). It turns
+  on for `TRAINER_TATE_AND_LIZA_1`, whose party the source marks "Inverse Battle!".
 - Two-trainer battles (two trainers fighting together, each sending one Pokémon): load the first trainer in
   doubles and add the second as "Partner trainer". As in the game, each brings at most 3 Pokémon (party slots 0-2
   and 3-5), each AI only switches within its own three, and the AI flags are both trainers' together.
