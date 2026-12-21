@@ -76,22 +76,36 @@ const trainerOptions = Object.keys(trainers)
   .sort((a, b) => a.label.localeCompare(b.label));
 
 // Search words for each trainer: name, class and id, lower case. A query matches when every query word starts some word.
+// Each team Pokémon gets its own words too, so typing a Pokémon finds the trainers who use it.
+const searchWords = (text: string) => text.toLowerCase().split(/[^a-z0-9&é]+/).filter(Boolean);
 const trainerSearch = trainerOptions.map((o) => {
   const t = trainers[o.value];
-  const words = `${t.name} ${t.class} ${o.value.replace("TRAINER_", "").replace(/_/g, " ")}`.toLowerCase().split(/[^a-z0-9&é]+/).filter(Boolean);
-  return { ...o, name: t.name.toLowerCase(), words };
+  const words = searchWords(`${t.name} ${t.class} ${o.value.replace("TRAINER_", "").replace(/_/g, " ")}`);
+  const mons = [...new Set(t.party.map((m) => m.species))].map((sp) => ({ species: sp, words: searchWords(speciesLabel(sp)) }));
+  return { ...o, name: t.name.toLowerCase(), words, mons };
 });
 
-function findTrainers(query: string, limit = 60) {
-  const q = query.toLowerCase().split(/[^a-z0-9&é]+/).filter(Boolean);
+type TrainerHit = (typeof trainerSearch)[number] & { hits?: string[] };
+
+/** Trainers by name, class or id first; then trainers with a matching Pokémon in their team (hits: which ones). */
+function findTrainers(query: string, limit = 150): TrainerHit[] {
+  const q = searchWords(query);
   if (!q.length) return trainerSearch.slice(0, limit);
-  return trainerSearch
-    .filter((o) => q.every((w) => o.words.some((x) => x.startsWith(w))))
+  const matches = (words: string[]) => q.every((w) => words.some((x) => x.startsWith(w)));
+  const byName = trainerSearch
+    .filter((o) => matches(o.words))
     // Best first: name is the query, name starts with it, then the rest alphabetically.
     .map((o) => ({ o, rank: o.name === q.join(" ") ? 0 : o.name.startsWith(q[0]) ? 1 : 2 }))
     .sort((a, b) => a.rank - b.rank || a.o.label.localeCompare(b.o.label))
-    .slice(0, limit)
     .map((x) => x.o);
+  const named = new Set(byName.map((o) => o.value));
+  const byMon: TrainerHit[] = [];
+  for (const o of trainerSearch) {
+    if (named.has(o.value)) continue;
+    const hits = o.mons.filter((m) => matches(m.words)).map((m) => m.species);
+    if (hits.length) byMon.push({ ...o, hits });
+  }
+  return [...byName, ...byMon].slice(0, limit);
 }
 
 function TrainerSearch({ value, onChange, placeholder }: { value: string; onChange: (k: string) => void; placeholder?: string }) {
@@ -102,7 +116,7 @@ function TrainerSearch({ value, onChange, placeholder }: { value: string; onChan
   const pick = (k: string) => { onChange(k); setQuery(null); (document.activeElement as HTMLElement | null)?.blur(); };
   return (
     <div className="trainer-search">
-      <input className="wide" placeholder={placeholder ?? "Search trainers: name, class or id"} value={query ?? current}
+      <input className="wide" placeholder={placeholder ?? "Search trainers: name, class, id or a Pokémon they use"} value={query ?? current}
         onFocus={(e) => { setQuery(""); setHi(0); e.target.select(); }}
         onBlur={() => setQuery(null)}
         onChange={(e) => { setQuery(e.target.value); setHi(0); }}
@@ -116,7 +130,16 @@ function TrainerSearch({ value, onChange, placeholder }: { value: string; onChan
         <ul className="trainer-results">
           {results.length ? results.map((o, i) => (
             <li key={o.value} className={i === hi ? "hi" : ""} onMouseEnter={() => setHi(i)}
-              onMouseDown={(e) => { e.preventDefault(); pick(o.value); }}>{o.label}</li>
+              onMouseDown={(e) => { e.preventDefault(); pick(o.value); }}>
+              <span>{o.label}</span>
+              {o.hits && (
+                <span className="trainer-hit" title="Has this Pokémon in the team">
+                  {o.hits.map((sp) => (
+                    <span key={sp} className="trainer-hit-mon"><Sprite species={sp} />{speciesLabel(sp)}</span>
+                  ))}
+                </span>
+              )}
+            </li>
           )) : <li className="muted">No trainer matches</li>}
         </ul>
       )}

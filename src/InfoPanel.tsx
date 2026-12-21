@@ -62,6 +62,9 @@ function InfoContent() {
           <li><b>Draining moves</b> (Drain Punch, Giga Drain...) show "heals x%" of the user's max HP next to their damage
             (Big Root: ×1.5 in Inclement; Liquid Ooze: "loses"). <b>Leech Seeded / Ingrain / Aqua Ring</b> count in
             end-of-turn HP; a seeded Pokémon's 1/8 heals the Pokémon facing it.</li>
+          <li><b>Trainer search</b>: type a name, class or id, or a Pokémon (e.g. "aggron") to find the trainers who use
+            it. Name matches come first; trainers found by Pokémon show which of their Pokémon matched. Works in the
+            Partner trainer search too.</li>
           <li><b>Inverse battle</b> (Field panel): the game's inverse type chart, so super effective and not very
             effective swap and immunities become weaknesses. It covers damage, Stealth Rock and the AI. As in Inclement,
             Flying types and Levitate still dodge Ground moves, since that check isn't part of the chart. It turns on by

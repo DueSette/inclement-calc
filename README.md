@@ -71,6 +71,7 @@ The source builds two variants behind `REBALANCED_VERSION`, which is on in the r
 `src/data/inclement.ts` holds the types.
 
 Rules taken from the source:
+- Trainer search matches names, classes, ids and the Pokémon in each team ("aggron" lists every trainer with one).
 - Inverse battles: the "Inverse battle" switch uses the game's `sInverseTypeEffectivenessTable` for damage,
   Stealth Rock and the AI. Ground still misses Flying types and Levitate (that check is outside the chart). It turns
   on for `TRAINER_TATE_AND_LIZA_1`, whose party the source marks "Inverse Battle!".
