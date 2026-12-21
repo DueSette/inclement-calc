@@ -62,6 +62,10 @@ function InfoContent() {
           <li><b>Draining moves</b> (Drain Punch, Giga Drain...) show "heals x%" of the user's max HP next to their damage
             (Big Root: ×1.5 in Inclement; Liquid Ooze: "loses"). <b>Leech Seeded / Ingrain / Aqua Ring</b> count in
             end-of-turn HP; a seeded Pokémon's 1/8 heals the Pokémon facing it.</li>
+          <li><b>Swapping places</b> (doubles): drag one of the two Pokémon at the top of a panel onto the other to swap
+            slots A and B. The AI judges switches against the Pokémon across from each slot, so positions matter.</li>
+          <li><b>Debug string</b>: the faint <code>{"{}"}</code> button next to this one copies the whole board (both sides,
+            field, trainer, planning area and the AI's exact input) as one string to send with a bug report.</li>
           <li><b>Trainer search</b>: type a name, class or id, or a Pokémon (e.g. "aggron") to find the trainers who use
             it. Name matches come first; trainers found by Pokémon show which of their Pokémon matched. Works in the
             Partner trainer search too.</li>
