@@ -17,6 +17,7 @@ import { endOfTurn } from "./engine/residual.ts";
 import { calcStats } from "./engine/stats.ts";
 import { AiPanel } from "./AiPanel.tsx";
 import { InfoButton } from "./InfoPanel.tsx";
+import { FieldScene } from "./FieldScene.tsx";
 import { BoxPanel, Sprite, PARTY_SIZE, loadBox, newId, plannedOf, saveBox, type BoxEntry, type DefenseScore } from "./BoxPanel.tsx";
 import type { ImportedMon } from "./sets.ts";
 import { decodeHandoff, handoffFromHash, type DecodedHandoff } from "./handoff.ts";
@@ -952,33 +953,6 @@ function MainResult(props: {
 
 // Weather, terrain and hazard pictures come from Showdown's effect sprites, loaded at runtime (none in the repo).
 const FX = "https://play.pokemonshowdown.com/fx/";
-const WEATHER_FX: Record<WeatherKind, { label: string; img?: string }> = {
-  none: { label: "Clear skies" },
-  sun: { label: "Harsh sunlight", img: "weather-sunnyday.jpg" },
-  rain: { label: "Rain", img: "weather-raindance.jpg" },
-  sand: { label: "Sandstorm", img: "weather-sandstorm.png" },
-  hail: { label: "Hail", img: "weather-hail.png" },
-  strongWinds: { label: "Strong winds" },
-};
-const TERRAIN_FX: Record<Terrain, { label: string; img?: string }> = {
-  none: { label: "" },
-  electric: { label: "Electric Terrain", img: "weather-electricterrain.png" },
-  grassy: { label: "Grassy Terrain", img: "weather-grassyterrain.png" },
-  misty: { label: "Misty Terrain", img: "weather-mistyterrain.png" },
-  psychic: { label: "Psychic Terrain", img: "weather-psychicterrain.png" },
-};
-
-function FieldScene({ weather, terrain, trickRoom }: { weather: WeatherKind; terrain: Terrain; trickRoom: boolean }) {
-  const w = WEATHER_FX[weather], t = TERRAIN_FX[terrain];
-  return (
-    <div className={`field-scene w-${weather} t-${terrain}${trickRoom ? " tr" : ""}`}
-      style={w.img ? ({ "--fx": `url(${FX}${w.img})` } as CSSProperties) : undefined}>
-      {t.img && <div className="scene-ground" style={{ "--ground": `url(${FX}${t.img})` } as CSSProperties} />}
-      <span className="scene-label">{[w.label, t.label, trickRoom ? "Trick Room" : ""].filter(Boolean).join(" · ")}</span>
-    </div>
-  );
-}
-
 function HazardStrip({ side }: { side: Side }) {
   const icons: { img: string; title: string }[] = [];
   if (side.stealthRock) icons.push({ img: "rock1.png", title: "Stealth Rock" }, { img: "rock1.png", title: "Stealth Rock" });
