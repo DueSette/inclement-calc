@@ -147,17 +147,74 @@ function InfoContent() {
       </Section>
 
       <Section title="Who comes in">
-        <p>The same choice is used for a switch and after a faint ("If ... faints, next in" in the AI panel). Some
-          switches above already name the Pokémon (the absorber, the one with the good matchup). Otherwise, in order:</p>
+        <p>The AI picks a Pokémon to bring in the same way whether it is switching out or replacing one that fainted
+          (that's the "If ... faints, next in" line in the AI panel). It does not look at how much HP anyone has left,
+          and it does not plan ahead: it compares its options against <b>one</b> of your Pokémon, as things stand right
+          now.</p>
+
+        <h4>Which of your Pokémon it compares against</h4>
+        <ul>
+          <li><b>Singles</b>: the Pokémon you have out.</li>
+          <li><b>Doubles</b>: the one directly across from the empty slot. Its slot A faces your slot A, its slot B faces
+            your slot B. If that slot is empty, it uses your other Pokémon. So the same trainer can bring in different
+            Pokémon depending on which of its slots emptied, and swapping your two Pokémon around can change its answer.</li>
+        </ul>
+
+        <h4>Who can't be picked</h4>
+        <p>Fainted Pokémon, the ones already on the field, and one its partner slot has already chosen this turn. In a
+          two-trainer battle, each trainer only picks from its own Pokémon.</p>
+
+        <h4>When it's switching out for a reason that names someone</h4>
+        <p>Two of the reasons to switch out (see above) already come with a Pokémon:</p>
+        <ul>
+          <li><b>To absorb your move</b>: it goes through its party in order and, for each Pokémon whose ability absorbs
+            the move that just hit it (Flash Fire, Water Absorb, Volt Absorb...), flips a coin. The first one that wins
+            the flip comes in.</li>
+          <li><b>Bad matchup</b>: it goes through its party in order and looks for a Pokémon that is immune to (or resists)
+            the move that just hit it and has a super-effective move against the Pokémon that used it. Each such move
+            gets a roll (1 in 2 if immune, 1 in 3 if it resists); the first success comes in.</li>
+        </ul>
+
+        <h4>Otherwise: four checks in order, the first that finds someone wins</h4>
         <ol>
-          <li><b>Baton Pass</b> user, at random, if it has 2 Pokémon left (or 1 time in 3 with more).</li>
-          <li><b>Defensive pick</b>: a Pokémon suited to the type of the move it expects from you, with a super-effective
-            move. (A quirk in Inclement's code makes this only work for single-typed Pokémon.)</li>
-          <li><b>Offensive pick</b>: the one whose types hit you hardest, with a super-effective move (same quirk).</li>
-          <li><b>Most damage</b>: the Pokémon with the single strongest move against you.</li>
-          <li>Otherwise the first one left in party order.</li>
+          <li><b>Baton Pass.</b> If it has a Pokémon that knows Baton Pass, it brings in one of those at random: always when
+            it has exactly 2 Pokémon to choose from, 1 time in 3 when it has more.</li>
+          <li><b>Defensive check.</b> It guesses the type of your next attack: one of your Pokémon's own types, or a
+            damaging move it has already seen you use if that would hit harder. Then it looks for a Pokémon suited to that
+            type, which also needs a super-effective move against you. Two bugs in Inclement's code make this check odd:
+            <ul>
+              <li>Pokémon with <b>two types are never chosen</b> here (the arithmetic overflows to zero), so only
+                single-typed Pokémon count.</li>
+              <li>Among those, it prefers the one that takes the <b>most</b> damage from your guessed type (the comparison
+                is backwards), and it gives up on this check if that Pokémon is the first single-typed one in its party.</li>
+            </ul>
+            In practice this check rarely fires.</li>
+          <li><b>Offensive check.</b> It ranks its Pokémon by how well their <i>own types</i> hit your Pokémon's types and
+            takes the best-ranked one that has a super-effective move against you. The same overflow bug means this only
+            works when both the candidate and your Pokémon have a single type; otherwise it finds nobody.</li>
+          <li><b>Strongest single hit.</b> For every damaging move of every candidate it estimates the damage to your
+            Pokémon, using the candidate's own stats, ability and item and the current weather and field. The Pokémon with
+            the single most damaging move comes in; on a tie, the one earlier in the party. Most real choices are decided
+            here.</li>
         </ol>
-        <p className="muted">Fainted Pokémon (KO) and the one already out in doubles are never picked.</p>
+        <p>If even that finds nobody (for example, no one has a damaging move), it takes the first Pokémon left in party
+          order.</p>
+
+        <h4>Small print</h4>
+        <ul>
+          <li>"Super-effective move" is judged by the move's type only, and as if the Pokémon <i>leaving</i> were using
+            it. That only matters when the one leaving has an ability that changes move types (Pixilate, Normalize...) or
+            Scrappy.</li>
+          <li>In the defensive check, your attack's type is judged against the first type of the Pokémon leaving, not the
+            one coming in.</li>
+        </ul>
+
+        <h4>Example</h4>
+        <p>Winona (doubles) has Emolga and Altaria left; you have Zapdos and Dragonite out. Neither of hers is single-typed
+          and neither has a super-effective move on yours, so checks 2 and 3 find nobody and the strongest hit decides.
+          Against Zapdos, Emolga's Hurricane is resisted and Earthquake can't hit, so Altaria's Return wins: the slot across
+          from Zapdos brings in Altaria. Against Dragonite, Emolga's Hurricane beats Altaria's Return: the slot across from
+          Dragonite brings in Emolga.</p>
       </Section>
 
       <Section title="Where this comes from">
