@@ -30,6 +30,8 @@ export interface AiPanelProps {
   /** Two-trainer battle: the partner (slot B's trainer) and where its Pokémon start in enemyParty. */
   trainerB?: string;
   partnerStart?: number;
+  /** Filled with the AI's exact input and last answer, for the debug string. */
+  debugRef?: { current: unknown };
   players: [Setup, Setup];
   /** Your other party members (not on the field, not dead). */
   bench?: Setup[];
@@ -138,6 +140,7 @@ export function AiPanel(props: AiPanelProps) {
     };
     return { scenario: sc, enemyParty: party };
   }, [props, firstTurn, JSON.stringify(knowledge)]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (props.debugRef) props.debugRef.current = { scenario, firstTurn, knowledge, result };
 
   // One worker for the panel; only the latest request's answer is shown.
   const worker = useRef<Worker | null>(null);

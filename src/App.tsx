@@ -344,6 +344,7 @@ export default function App() {
   }));
   const [enemyTrainer, setEnemyTrainer] = useState<EnemyTrainer | null>(null);
   const [box, setBox] = useState<BoxEntry[]>(loadBox);
+  const aiDebug = useRef<unknown>(null);
   // Settings, remembered in this browser.
   const [difficulty, setDifficultyOnly] = useState(() => localStorage.getItem(SETTINGS_KEY + "difficulty") ?? "Hard");
   const [trainerEvs, setTrainerEvs] = useState(() => localStorage.getItem(SETTINGS_KEY + "trainerEvs") !== "off");
@@ -553,6 +554,15 @@ export default function App() {
   const pAlts = altsOf(playerBattle, pMon, pFirst);
   const eAlts = altsOf(enemyBattle, eMon, pFirst === null ? null : !pFirst);
 
+  /** Doubles: drag one field Pokémon onto the other to swap their slots (A <-> B). The one being edited stays selected. */
+  const swapSlots = (which: "player" | "enemy") => {
+    const swap = (st: SideState): SideState => ({ ...st, slots: [st.slots[1], st.slots[0]], sel: st.sel ? 0 : 1 });
+    if (which === "player") setPlayer(swap);
+    else {
+      setEnemy(swap);
+      setEnemyTrainer((et) => (et ? { ...et, active: [et.active[1], et.active[0]] } : et));
+    }
+  };
   const updateSlot = (which: "player" | "enemy", slot: number, s: Setup) => {
     const set = which === "player" ? setPlayer : setEnemy;
     if (which === "player" && s.boxId) {
@@ -666,6 +676,12 @@ export default function App() {
         <h1>Inclement Emerald Calc</h1>
         <span className="muted">Damage and AI from Inclement Emerald's own source (v1.13)</span>
         <InfoButton />
+        <DebugButton getState={() => ({
+          app: "inclement-calc", at: new Date().toISOString(),
+          doubles, weather, weatherSource, terrain, rooms, playerLevel, difficulty, trainerEvs, trainerKey,
+          player, enemy, enemyTrainer, planned: plannedOf(box).map((e) => ({ id: e.id, setup: e.setup })),
+          ai: aiDebug.current,
+        })} />
       </header>
 
       <section className="movebar">
@@ -693,7 +709,7 @@ export default function App() {
 
       <div className="grid">
         <MonPanel title="Your Pokémon" state={player} doubles={doubles} battler={pBattler} levelCap={playerLevel} evsOff={!trainerEvs}
-          onSel={(i) => setPlayer((st) => ({ ...st, sel: i }))}
+          onSel={(i) => setPlayer((st) => ({ ...st, sel: i }))} onSwap={() => swapSlots("player")}
           onChange={(s) => updateSlot("player", pSel, s)}
           onSide={(side) => setPlayer((st) => ({ ...st, side }))} field={field} others={[pAlly, eBattler, eAlly]}
           footer={<>
@@ -711,7 +727,7 @@ export default function App() {
             playerSide={player.side} enemySide={enemy.side}
             onPlayerSide={(side) => setPlayer((st) => ({ ...st, side }))} onEnemySide={(side) => setEnemy((st) => ({ ...st, side }))} />
           {enemyTrainer ? (
-            <AiPanel trainer={enemyTrainer.trainer} doubles={doubles} onSendIn={sendIn}
+            <AiPanel trainer={enemyTrainer.trainer} doubles={doubles} onSendIn={sendIn} debugRef={aiDebug}
               trainerB={doubles ? enemyTrainer.partner : undefined} partnerStart={enemyTrainer.split}
               enemyParty={enemyTrainer.party} enemyActive={enemyTrainer.active} enemyFainted={enemyTrainer.fainted ?? []}
               enemyOnField={enemy.slots} aiSlot={eSel} onAiSlot={(i) => setEnemy((st) => ({ ...st, sel: i }))}
@@ -729,6 +745,8 @@ export default function App() {
 
         <MonPanel title="Opponent" state={enemy} doubles={doubles} battler={eBattler}
           onSel={(i) => setEnemy((st) => ({ ...st, sel: i }))}
+          // Two trainers: each slot belongs to its own trainer, so no swapping.
+          onSwap={enemyTrainer?.partner ? undefined : () => swapSlots("enemy")}
           onChange={(s) => updateSlot("enemy", eSel, s)}
           onSide={(side) => setEnemy((st) => ({ ...st, side }))} field={field} others={[eAlly, pBattler, pAlly]}
           spriteMenu={enemyTrainer ? (slot, close) => enemyTrainer.active[slot] >= 0 && !(enemyTrainer.fainted ?? []).includes(enemyTrainer.active[slot]) && (
@@ -1275,6 +1293,33 @@ function FightNotes({ trainer }: { trainer: string }) {
 
 // ---------- One Pokémon ----------
 
+/** Copies the whole board as one string (JSON, deflated, base64url) to paste into a bug report.
+ * Read it back with: node scripts/decode-debug.mjs '<string>' */
+function DebugButton({ getState }: { getState: () => unknown }) {
+  const [done, setDone] = useState<"" | "ok" | "fail">("");
+  const copy = async () => {
+    try {
+      const json = new TextEncoder().encode(JSON.stringify(getState()));
+      const packed = new Uint8Array(await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < packed.length; i += 0x8000) bin += String.fromCharCode(...packed.subarray(i, i + 0x8000));
+      const text = "ICDBG1." + btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      try { await navigator.clipboard.writeText(text); setDone("ok"); }
+      catch { window.prompt("Copy this debug string:", text); setDone("ok"); }
+    } catch { setDone("fail"); }
+    setTimeout(() => setDone(""), 1800);
+  };
+  return (
+    <button className={`debug-btn${done ? " " + done : ""}`} onClick={copy} aria-label="Copy board state for debugging"
+      title="Copy the whole board state as a string, to send for debugging">
+      {done === "ok" ? "✓" : done === "fail" ? "!" : "{}"}
+    </button>
+  );
+}
+
+/** Drag data type for swapping the two field Pokémon (not text/plain, so the saved-Pokémon areas ignore it). */
+const SLOT_DRAG = "application/x-inclement-slot";
+
 function MonPanel(props: {
   title: string;
   state: SideState;
@@ -1293,12 +1338,17 @@ function MonPanel(props: {
   levelCap?: number;
   /** Menu opened by clicking the selected Pokémon's sprite at the top (opponent: fainted / replacement). */
   spriteMenu?: (slot: number, close: () => void) => ReactNode;
+  /** Doubles: dropping one field Pokémon on the other swaps them. */
+  onSwap?: () => void;
   /** Shown under the Pokémon's details (your saved Pokémon). */
   footer?: ReactNode;
 }) {
   const sel = props.doubles ? props.state.sel : 0;
   const s = props.state.slots[sel];
   const [spriteMenu, setSpriteMenu] = useState<number | null>(null);
+  const [dragOver, setDragOver] = useState<number | null>(null);
+  const canSwap = props.doubles && !!props.onSwap;
+  const isSlotDrag = (e: React.DragEvent) => e.dataTransfer.types.includes(SLOT_DRAG);
   const nat = natureEffect(s.nature);
   const { onChange, battler } = props;
   const side = props.state.side;
@@ -1316,11 +1366,21 @@ function MonPanel(props: {
       {/* The Pokémon on the field; in doubles, click one to edit it. */}
       <div className="field-sprites">
         {props.state.slots.slice(0, props.doubles ? 2 : 1).map((m, i) => (
-          <span key={i} className="field-sprite-wrap">
+          <span key={i} className={`field-sprite-wrap${dragOver === i ? " drop-swap" : ""}`}
+            draggable={canSwap}
+            onDragStart={(e) => { e.dataTransfer.setData(SLOT_DRAG, `${props.title}|${i}`); e.dataTransfer.effectAllowed = "move"; }}
+            onDragOver={(e) => { if (canSwap && isSlotDrag(e)) { e.preventDefault(); setDragOver(i); } }}
+            onDragLeave={() => setDragOver(null)}
+            onDrop={(e) => {
+              setDragOver(null);
+              const [who, from] = e.dataTransfer.getData(SLOT_DRAG).split("|");
+              if (canSwap && who === props.title && Number(from) !== i) { e.preventDefault(); props.onSwap?.(); }
+            }}>
             <button className={`field-sprite${props.doubles && i === sel ? " on" : ""}${props.spriteMenu ? " has-menu" : ""}`}
               disabled={!props.doubles && !props.spriteMenu}
               onClick={() => (props.doubles && i !== sel ? props.onSel(i) : props.spriteMenu && setSpriteMenu(spriteMenu === i ? null : i))}
-              title={props.spriteMenu && (!props.doubles || i === sel) ? `${speciesLabel(m.species)}: click if it fainted` : speciesLabel(m.species)}>
+              title={(props.spriteMenu && (!props.doubles || i === sel) ? `${speciesLabel(m.species)}: click if it fainted` : speciesLabel(m.species))
+                + (canSwap ? " · drag onto the other to swap places" : "")}>
               <span className="sprite-holder">
                 <Sprite key={m.species} species={m.species} />
                 {m.item && <ItemIcon key={m.item} item={m.item} off={!!m.itemOff} />}

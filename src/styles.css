@@ -928,3 +928,17 @@ tr.nat-down th { color: var(--foe); }
 .trainer-hit-mon .sprite { width: 26px; height: 26px; margin: -6px 0; object-fit: contain; image-rendering: pixelated; }
 .trainer-hit-mon .sprite-name { display: none; }
 .trainer-search input { width: 100%; box-sizing: border-box; }
+
+/* Debug: copy the board state (tiny, next to the info button) */
+.debug-btn {
+  width: 22px; height: 22px; padding: 0; margin-left: 6px; align-self: center;
+  border-radius: 50%; border: 1px solid transparent; background: transparent;
+  color: var(--muted); opacity: 0.35; font: 600 10px/1 ui-monospace, Menlo, monospace;
+}
+.debug-btn:hover, .debug-btn:focus-visible { opacity: 1; border-color: var(--border); }
+.debug-btn.ok { opacity: 1; color: var(--good); }
+.debug-btn.fail { opacity: 1; color: #ff6b6b; }
+
+/* Doubles: drag a field Pokémon onto the other to swap */
+.field-sprite-wrap[draggable="true"] { cursor: grab; }
+.field-sprite-wrap.drop-swap .field-sprite { outline: 2px dashed var(--accent); outline-offset: 2px; }
