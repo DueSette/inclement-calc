@@ -131,3 +131,16 @@ test("inverse battle: the AI's type checks use the inverse chart", async () => {
   assert.equal(GetTypeModifier("Fire", "Water"), 8192);
   assert.equal(GetTypeModifier("Normal", "Ghost"), 8192);
 });
+
+test("absorber switch: reads the move that landed on the AI's Pokémon and who used it", () => {
+  const swampert = mon("SPECIES_SWAMPERT", 50, "ABILITY_TORRENT", ["MOVE_SURF", "MOVE_EARTHQUAKE"]);
+  const base = scenario(swampert, "TRAINER_FRANKLIN", 45);
+  const toVaporeon = (sc: Scenario) => predictTurn(() => buildState(sc), 1, NO_TIME_LIMIT).choices
+    .filter((c) => c.choice.kind === "switch" && c.choice.partyIndex === 1).reduce((t, c) => t + c.p, 0);
+  // Nothing landed on Walrein yet: no reason to bring in Vaporeon.
+  assert.equal(toVaporeon({ ...base, lastMoves: ["MOVE_SURF", "MOVE_NONE", "MOVE_NONE", "MOVE_NONE"] }), 0);
+  // Surf landed on Walrein: Vaporeon (Water Absorb) comes in on the coin flip.
+  const hit = toVaporeon({ ...base, lastMoves: ["MOVE_SURF", "MOVE_NONE", "MOVE_NONE", "MOVE_NONE"],
+    lastLanded: ["MOVE_NONE", "MOVE_SURF", "MOVE_NONE", "MOVE_NONE"], lastHitBy: [0xff, 0, 0xff, 0xff] });
+  assert.ok(hit > 0.3 && hit < 0.7, `p=${hit}`);
+});

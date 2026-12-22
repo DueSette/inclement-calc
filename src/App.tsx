@@ -352,10 +352,12 @@ export default function App() {
     localStorage.setItem(SETTINGS_KEY + "difficulty", difficulty);
     localStorage.setItem(SETTINGS_KEY + "trainerEvs", trainerEvs ? "on" : "off");
   }, [difficulty, trainerEvs]);
-  /** Inclement gives trainer Pokémon their EVs on Hard and Challenge, not on Normal: picking one sets the EV switch. */
+  /** Inclement gives trainer Pokémon their EVs on Hard and Challenge, not on Normal: a new difficulty sets the EV
+   *  switch. The same difficulty again (every NuzDiary link or save import repeats it) keeps what you chose. */
+  const evsFor = (d: string) => (d === difficulty ? trainerEvs : d !== "Normal");
   const setDifficulty = (d: string) => {
+    setTrainerEvs(evsFor(d));
     setDifficultyOnly(d);
-    setTrainerEvs(d !== "Normal");
   };
   const [playerLevel, setPlayerLevel] = useState(15);
   useEffect(() => saveBox(box), [box]);
@@ -428,7 +430,7 @@ export default function App() {
 
   /** A hand-off arrived: open the fight, then update silently, or ask when there are new Pokémon. */
   const receiveHandoff = (h: DecodedHandoff) => {
-    const evsOn = h.difficulty ? h.difficulty !== "Normal" : trainerEvs;
+    const evsOn = h.difficulty ? evsFor(h.difficulty) : trainerEvs;
     const level = h.playerLevel ?? playerLevel;
     if (h.difficulty) setDifficulty(h.difficulty);
     if (h.playerLevel) setPlayerLevel(h.playerLevel);

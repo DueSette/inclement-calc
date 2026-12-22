@@ -50,7 +50,11 @@ interface Knowledge {
   abilityKnown: boolean;
   itemKnown: boolean;
   seen: string[];
+  /** The last move it used ("" = none yet)... */
   lastMove: string;
+  /** ...and which of the AI's field slots it landed on (0 = A, 1 = B, -1 = neither: missed, protected, or not
+   *  aimed at the AI). Doubles only; in singles it hits the one opposing Pokémon. Undefined: the slot across. */
+  hit?: number;
 }
 const noKnowledge = (): Knowledge => ({ abilityKnown: false, itemKnown: false, seen: [], lastMove: "" });
 
@@ -90,6 +94,13 @@ export function AiPanel(props: AiPanelProps) {
     const k = know[i];
     return { ...k, seen: k.seen.filter((m) => own.includes(m)), lastMove: own.includes(k.lastMove) ? k.lastMove : "" };
   });
+  // Which AI slot your slot i's last move landed on: always the one foe in singles; in doubles the chosen one,
+  // by default the slot across; never a slot that's empty.
+  const hitSlot = (k: Knowledge, i: number) => {
+    if (!props.doubles) return 0;
+    const s = k.hit ?? i;
+    return s >= 0 && s < nSlots ? s : -1;
+  };
 
   // Two-trainer battle: the game puts the first trainer's Pokémon in party slots 0-2 and the partner's in 3-5
   // (CreateNPCTrainerParty), and each AI only looks at its own three (GetAIPartyIndexes). Our party has the
@@ -120,6 +131,16 @@ export function AiPanel(props: AiPanelProps) {
     }
     const lastMoves = ["MOVE_NONE", "MOVE_NONE", "MOVE_NONE", "MOVE_NONE"];
     knowledge.forEach((k, i) => k.lastMove && (lastMoves[i * 2] = k.lastMove));
+    // The move that last landed on each AI battler and who used it (gLastLandedMoves / gLastHitBy): what the
+    // absorber and bad-matchup switch checks read. Your slot B is listed second, so it wins if both hit the same one.
+    const lastLanded = ["MOVE_NONE", "MOVE_NONE", "MOVE_NONE", "MOVE_NONE"];
+    const lastHitBy = [0xff, 0xff, 0xff, 0xff];
+    knowledge.forEach((k, i) => {
+      const slot = hitSlot(k, i);
+      if (!k.lastMove || slot < 0) return;
+      lastLanded[slot * 2 + 1] = k.lastMove;
+      lastHitBy[slot * 2 + 1] = i * 2;
+    });
     // Encore: battler ids 0/2 are the player's slots, 1/3 the AI's. An Encored Pokémon last used that move.
     const encored = ["", "", "", ""];
     const enc = (m: Setup) => (m.encore && m.moves.includes(m.encore) ? m.encore : "");
@@ -134,6 +155,8 @@ export function AiPanel(props: AiPanelProps) {
       trickRoom: props.trickRoom, gravity: props.gravity, inverse: props.inverse,
       knowledge: knowledge.map((k) => ({ abilityKnown: k.abilityKnown, itemKnown: k.itemKnown, seenMoves: k.seen })),
       lastMoves,
+      lastLanded,
+      lastHitBy,
       encored,
       turnsOut: firstTurn ? [0, 0, 0, 0] : [1, 1, 1, 1],
       battleTurn: firstTurn ? 0 : 1,
@@ -290,12 +313,20 @@ export function AiPanel(props: AiPanelProps) {
                 ))}
               </div>
             )}
-            <label className="inline small">Last move that hit it
+            <label className="inline small">Last move it used
               <select value={k.lastMove} onChange={(e) => setK(i, { lastMove: e.target.value })}>
                 <option value="">none</option>
                 {own.map((m) => <option key={m} value={m}>{moveName(m)}</option>)}
               </select>
             </label>
+            {props.doubles && k.lastMove && (
+              <label className="inline small"> and it hit
+                <select value={String(hitSlot(k, i))} onChange={(e) => setK(i, { hit: Number(e.target.value) })}>
+                  {props.enemyOnField.map((m, s) => <option key={s} value={s}>{`${s ? "B" : "A"}: ${speciesLabel(m.species)}`}</option>)}
+                  <option value="-1">neither of them</option>
+                </select>
+              </label>
+            )}
           </div>
         );
       })}

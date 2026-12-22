@@ -55,7 +55,8 @@ function InfoContent() {
             it (a used berry, Knock Off, Gastro Acid). <b>Mega Evolve</b>: switches form in place, keeping the build.</li>
           <li><b>EVs on / off</b>: on, trainer Pokémon get the EVs of their preset spread and yours count. Inclement leaves EVs
             out on Normal difficulty, so picking Normal turns this off for both sides (your EVs stay saved, just greyed
-            out and not counted); you can flip it. <b>Level cap</b>: most trainers' levels
+            out and not counted); you can flip it, and it stays as you set it when a NuzDiary link or save brings the same
+            difficulty again. <b>Level cap</b>: most trainers' levels
             follow it, and it follows the highest level in your planning area by itself (you can type it too). Changing it updates the
             loaded trainer's Pokémon. <b>Level up to Lv…</b> next to your Pokémon's level sets it to the cap. <b>+ / −</b>
             next to a stat change its stage one step</li>
@@ -100,7 +101,9 @@ function InfoContent() {
           <li><b>Ability seen / Item seen / Moves seen</b>: the AI only knows what you've revealed. Unrevealed abilities are
             guessed; it predicts your damage from the moves it has seen. Trainers with the <i>check foe</i> flag know your
             ability and moves anyway.</li>
-          <li><b>Last move that hit it</b>: matters for switching (below).</li>
+          <li><b>Last move it used</b>: the last move your Pokémon used. The AI guesses you'll use it again, and if it
+            landed on the AI's Pokémon it matters for switching (below). In doubles, also pick which of the AI's two it
+            hit (by default the one across), or "neither" if it missed, was blocked or aimed elsewhere.</li>
           <li><b>AI flags</b> (under the AI panel) say which scoring steps this trainer uses.</li>
         </ul>
       </Section>
@@ -134,14 +137,14 @@ function InfoContent() {
           <li><b>All moves bad</b>: no move scored above 95 (93 without check viability), it has at least half its HP and
             a base stat total of 310 or more, and there's a Pokémon to bring in.</li>
           <li><b>Perish Song</b> about to end.</li>
-          <li><b>Absorb your move</b>: the last move that hit it was Fire / Water / Electric / Grass and a party member's
+          <li><b>Absorb your move</b>: the last move of yours that landed on it was Fire / Water / Electric / Grass and a party member's
             ability absorbs it (Flash Fire, Water Absorb, Volt Absorb, Sap Sipper...): 50% per such Pokémon, and less
             likely if it already has a super-effective move.</li>
           <li>From here on it stays in if switching back in would kill it to hazards or it's below 1/8 HP.</li>
           <li><b>Encored</b>, <b>against Wonder Guard</b> with no super-effective move, or <b>asleep with Natural Cure</b>.</li>
           <li>It <b>stays in</b> if it has a super-effective move (90% per move) or more than +3 in total stat boosts.</li>
           <li><b>Attacking stat at −2 or lower</b> (its main one, Attack or Sp. Atk): switches.</li>
-          <li><b>Bad matchup</b>: a party member is immune (50%) or resists (33%) the last move that hit it, and has a
+          <li><b>Bad matchup</b>: a party member is immune (50%) or resists (33%) the last move of yours that landed on it, and has a
             super-effective move on you.</li>
         </ol>
       </Section>

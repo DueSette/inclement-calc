@@ -54,6 +54,10 @@ export interface Scenario {
   knowledge: { abilityKnown: boolean; itemKnown: boolean; seenMoves: string[] }[];
   /** Last move each battler on the field used (battler ids 0-3), "MOVE_NONE" if none. */
   lastMoves?: string[];
+  /** Move that last landed on each battler (gLastLandedMoves), "MOVE_NONE" if none. */
+  lastLanded?: string[];
+  /** Battler id that last hit each battler (gLastHitBy), 0xff if none. */
+  lastHitBy?: number[];
   /** Move each battler (ids 0-3) is locked into by Encore, "" if none. */
   encored?: string[];
   /** Turns each battler has been on the field (0 = just came in this turn). */
@@ -246,7 +250,8 @@ export function buildState(sc: Scenario): BattleState {
     battleWeather: weatherBits(sc.weather, sc.weatherSource),
     wishFutureKnock: { futureSightCounter: [0, 0, 0, 0], wishCounter: [0, 0, 0, 0],
       weatherDuration: sc.weather !== "none" && sc.weatherSource === "move" ? 5 : 0, knockedOffMons: [0, 0] },
-    lastMoves: [...lastMoves], lastLandedMoves: [...lastMoves], lastHitBy: [0xff, 0xff, 0xff, 0xff],
+    lastMoves: [...lastMoves], lastLandedMoves: [...(sc.lastLanded ?? ["MOVE_NONE", "MOVE_NONE", "MOVE_NONE", "MOVE_NONE"])],
+    lastHitBy: [...(sc.lastHitBy ?? [0xff, 0xff, 0xff, 0xff])],
     lastResultingMoves: [...lastMoves], chosenMoveByBattler: ["MOVE_NONE", "MOVE_NONE", "MOVE_NONE", "MOVE_NONE"],
     lockedMoves: ["MOVE_NONE", "MOVE_NONE", "MOVE_NONE", "MOVE_NONE"], battlerPartyIndexes: partyIdx,
     playerParty, enemyParty, resourceFlags: [0, 0, 0, 0], battleStruct: emptyBattleStruct(), history,
