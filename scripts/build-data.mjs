@@ -216,6 +216,17 @@ for (const [k, s] of Object.entries(baseStats)) {
     ...(s.flags ? { flags: flagList(s.flags) } : {}),
   };
 }
+// Inclement's custom Megas (Milotic, Butterfree, Machamp, Kingler, Lapras, Flygon, Kingdra) have no form table, so
+// the loop above doesn't see them as forms: link each Mega Stone's target to its base species here.
+for (const [k, sp] of Object.entries(species)) {
+  for (const mega of Object.values(sp.megas ?? {})) {
+    const m = species[mega];
+    if (!m || m.baseSpecies) continue;
+    const { id, name, ...rest } = m;
+    species[mega] = { id, name, baseSpecies: k, form: mega.startsWith(k + "_") ? title(mega, k + "_") : "Mega", ...rest };
+    sp.forms = [...new Set([...(sp.forms ?? []), mega])];
+  }
+}
 
 // ---------- Level-up learnsets ----------
 

@@ -181,6 +181,8 @@ export interface Setup {
   crits?: boolean[];
   /** Move it is locked into by Encore (the AI uses this; other moves show as locked). */
   encore?: string;
+  /** Move it can't use: Disable or Cursed Body (the game holds one at a time; the AI uses this). */
+  disabled?: string;
   /** End-of-turn damage only. Optional so older saved setups still load. */
   leechSeeded?: boolean;
   ingrain?: boolean;
@@ -515,6 +517,10 @@ export default function App() {
       const likely = firstNow !== null && moves[m].priority === 0 && (sit.order === "first" ? firstNow : sit.order === "last" ? !firstNow : false);
       return { tell: sit.tell, result, likely };
     });
+  const toggleDisabled = (which: "player" | "enemy", s: Setup, i: number) => {
+    const m = s.moves[i];
+    updateSlot(which, which === "player" ? pSel : eSel, { ...s, disabled: s.disabled === m ? undefined : m });
+  };
   const toggleCrit = (which: "player" | "enemy", s: Setup, i: number) => {
     const crits = [0, 1, 2, 3].map((j) => (j === i ? !s.crits?.[j] : !!s.crits?.[j]));
     updateSlot(which, which === "player" ? pSel : eSel, { ...s, crits });
@@ -687,9 +693,9 @@ export default function App() {
       </header>
 
       <section className="movebar">
-        <MoveButtons setup={pMon} results={pResults} alts={pAlts} attacker={pBattler} defender={eBattler} align="left" order={firstBadge("player")} onCrit={(i) => toggleCrit("player", pMon, i)}
+        <MoveButtons terrain={terrain} setup={pMon} results={pResults} alts={pAlts} attacker={pBattler} defender={eBattler} align="left" order={firstBadge("player")} onCrit={(i) => toggleCrit("player", pMon, i)} onDisable={(i) => toggleDisabled("player", pMon, i)}
           selected={isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "player", index: i })} />
-        <MoveButtons setup={eMon} results={eResults} alts={eAlts} attacker={eBattler} defender={pBattler} align="right" order={firstBadge("enemy")} onCrit={(i) => toggleCrit("enemy", eMon, i)}
+        <MoveButtons terrain={terrain} setup={eMon} results={eResults} alts={eAlts} attacker={eBattler} defender={pBattler} align="right" order={firstBadge("enemy")} onCrit={(i) => toggleCrit("enemy", eMon, i)} onDisable={(i) => toggleDisabled("enemy", eMon, i)}
           selected={!isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "enemy", index: i })} />
       </section>
       {doubles && (
@@ -842,7 +848,34 @@ function TypeTag({ type }: { type: string }) {
 /** The HP percent that gives exactly this HP (HP is floor(max × percent / 100)). */
 const hpToPercent = (hp: number, max: number) => (hp >= max ? 100 : ((hp + 0.5) * 100) / max);
 
+const TRIAGE_EFFECTS = new Set(["EFFECT_RESTORE_HP", "EFFECT_REST", "EFFECT_MORNING_SUN", "EFFECT_MOONLIGHT", "EFFECT_SYNTHESIS",
+  "EFFECT_HEAL_PULSE", "EFFECT_HEALING_WISH", "EFFECT_SWALLOW", "EFFECT_WISH", "EFFECT_SOFTBOILED", "EFFECT_ABSORB", "EFFECT_ROOST"]);
+
+/** The move's priority for this Pokémon, and what raised it (GetMovePriority: only the first rule that applies counts). */
+function movePriority(b: Battler, move: string, terrain: Terrain): { priority: number; why?: string } {
+  const mv = moves[move];
+  const base = mv.priority;
+  const types = b.types ?? species[b.species]?.types ?? [];
+  // Gale Wings has no full-HP condition in Inclement (B_GALE_WINGS is GEN_6).
+  if (b.ability === "ABILITY_GALE_WINGS" && mv.type === "Flying") return { priority: base + 1, why: "Gale Wings" };
+  if (b.ability === "ABILITY_PRANKSTER" && mv.category === "Status") return { priority: base + 1, why: "Prankster" };
+  if (mv.effect === "EFFECT_GRASSY_GLIDE" && terrain === "grassy" && !types.includes("Flying")
+    && b.ability !== "ABILITY_LEVITATE" && b.item !== "ITEM_AIR_BALLOON") return { priority: base + 1, why: "Grassy Terrain" };
+  if (b.ability === "ABILITY_TRIAGE") return TRIAGE_EFFECTS.has(mv.effect) ? { priority: base + 3, why: "Triage" } : { priority: base };
+  if (b.ability === "ABILITY_BLITZ_BOXER" && mv.flags.includes("FLAG_IRON_FIST_BOOST")) return { priority: base + 1, why: "Blitz Boxer" };
+  return { priority: base };
+}
+
+/** Why this move can't be picked right now ("" if it can): Disabled, or Encored into another move. */
+function lockReason(s: Setup, m: string): string {
+  if (!m) return "";
+  if (s.disabled === m) return "Disabled";
+  if (s.encore && s.moves.includes(s.encore) && m !== s.encore) return "Encored";
+  return "";
+}
+
 function MoveButtons(props: {
+  terrain: Terrain;
   setup: Setup;
   results: (DamageResult | null)[];
   alts: (AltResult | null)[];
@@ -852,6 +885,7 @@ function MoveButtons(props: {
   selected: number;
   onPick: (i: number) => void;
   onCrit: (i: number) => void;
+  onDisable: (i: number) => void;
   order: { cls: string; text: string };
 }) {
   return (
@@ -860,11 +894,21 @@ function MoveButtons(props: {
         {speciesLabel(props.setup.species)} <span className="order-badge" title="For moves of the same priority">{props.order.text}</span>
       </div>
       {props.setup.moves.map((m, i) => (
-        <div key={i} className={`move-row${m && props.setup.encore && props.setup.moves.includes(props.setup.encore) && m !== props.setup.encore ? " locked" : ""}`}
-          title={m && props.setup.encore && props.setup.moves.includes(props.setup.encore) && m !== props.setup.encore ? "Can't be used: Encored" : undefined}>
+        <div key={i} className={`move-row${lockReason(props.setup, m) ? " locked" : ""}`}
+          title={lockReason(props.setup, m) ? `Can't be used: ${lockReason(props.setup, m)}` : undefined}>
           <button className={`seg move-btn ${props.selected === i ? "on" : ""}`} disabled={!m} onClick={() => props.onPick(i)}
             style={m ? ({ "--type": `var(--t-${moves[m].type.toLowerCase()})` } as CSSProperties) : undefined}>
-            {m ? moves[m].name : "(No Move)"}
+            <span className="move-name">{m ? moves[m].name : "(No Move)"}</span>
+            {m && (() => {
+              const { priority, why } = movePriority(props.attacker, m, props.terrain);
+              return priority !== 0 && (
+                <span className={`move-prio${priority > 0 ? "" : " neg"}`}
+                  title={`Priority ${priority > 0 ? "+" : ""}${priority}${why ? ` (${moves[m].priority > 0 ? "+" : ""}${moves[m].priority} raised by ${why})` : ""}: ${priority > 0 ? "goes before moves of lower priority" : "goes after moves of higher priority"}, whatever the Speed`}>
+                  {priority > 0 ? "+" : ""}{priority}
+                </span>
+              );
+            })()}
+            {m && <span className="move-pp" title={`${moves[m].pp} PP (before PP Ups)`}>{moves[m].pp} PP</span>}
           </button>
           <span className="move-dmg">
             {m ? rangeText(props.results[i], props.defender) : "—"}
@@ -888,6 +932,14 @@ function MoveButtons(props: {
               </span>
             )}
           </span>
+          {m && (
+            <button className={`disable-btn${props.setup.disabled === m ? " on" : ""}`} onClick={() => props.onDisable(i)}
+              title={props.setup.disabled === m
+                ? "Disabled (Disable, Cursed Body): click to allow it again"
+                : "Mark as disabled (Disable, Cursed Body). Only one move at a time, as in the game"}>
+              ⊘
+            </button>
+          )}
           {m && props.results[i] && !props.results[i]!.fixed && props.results[i]!.rolls.length > 0 && (
             <button className={`crit-btn${props.setup.crits?.[i] ? " on" : ""}`} onClick={() => props.onCrit(i)}
               title={props.setup.crits?.[i] ? "Counted as a critical hit: click for a normal hit" : "Count it as a critical hit"}>

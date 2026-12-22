@@ -804,8 +804,8 @@ input.hp-flat { width: 3.8em; }
 .hz { height: 26px; image-rendering: pixelated; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.6)); }
 .hz-web { height: 30px; }
 
-/* Encore: moves it can't pick */
-.move-row.locked { opacity: 0.4; }
+/* Encore / Disable: moves it can't pick (the Disable toggle stays clear so it can be turned off) */
+.move-row.locked > :not(.disable-btn) { opacity: 0.4; }
 .move-row.locked .move-btn { text-decoration: line-through; }
 
 /* Trainer search */
@@ -944,3 +944,24 @@ tr.nat-down th { color: var(--foe); }
 .field-sprite-wrap.drop-swap .field-sprite { outline: 2px dashed var(--accent); outline-offset: 2px; }
 .info-modal h4 { margin: 0.9rem 0 0.3rem; font-size: 0.95em; color: var(--accent); }
 .info-modal li ul { margin: 0.3rem 0; }
+
+/* Move buttons: name, then priority and PP on the right. */
+.move-btn { display: flex; align-items: center; gap: 4px; width: 184px; padding-left: 7px; padding-right: 7px; }
+.move-btn .move-name { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.moves.right .move-btn .move-name { text-align: right; order: 3; }
+.moves.right .move-btn .move-pp { order: 1; }
+.moves.right .move-btn .move-prio { order: 2; }
+.move-pp { font-size: 0.68em; letter-spacing: -0.02em; opacity: 0.55; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.move-prio {
+  font-size: 0.72em; font-weight: 700; padding: 0 5px; border-radius: 8px; line-height: 1.5;
+  background: color-mix(in srgb, #4ade80 25%, transparent); color: #86efac;
+}
+.move-prio.neg { background: color-mix(in srgb, #f87171 22%, transparent); color: #fca5a5; }
+
+/* Disable toggle on each move row */
+.disable-btn {
+  font-size: 0.8em; line-height: 1; padding: 1px 5px; border-radius: 999px;
+  color: var(--muted); background: transparent; border-color: transparent; opacity: 0.5;
+}
+.disable-btn:hover { opacity: 1; border-color: var(--border); }
+.disable-btn.on { opacity: 1; color: #fff; background: #dc5a5a; border-color: #dc5a5a; }

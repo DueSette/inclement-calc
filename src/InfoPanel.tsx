@@ -80,6 +80,8 @@ function InfoContent() {
             together, as the game does.</li>
           <li><b>Encored</b>: pick the move it's locked into. Its other moves are struck through, the AI only picks
             that move (or switches: see below), and it won't try Encore on a Pokémon that's already Encored.</li>
+          <li><b>⊘ next to a move</b>: marks it disabled (Disable, Cursed Body). It's struck through and the AI won't
+            pick it (or, on your side, knows you can't use it). One move at a time, as in the game: marking another moves it.</li>
           <li><b>Opponent's team</b> (bottom of its panel): click a Pokémon to send it out; <b>KO</b> or right-click
             marks it fainted, so the AI won't switch to it or send it in. Click the opponent's sprite at the top when it
             faints to pick who replaced it. In the AI panel you can also click a "Switch to..." row or the "next in"

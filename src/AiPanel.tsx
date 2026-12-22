@@ -147,6 +147,11 @@ export function AiPanel(props: AiPanelProps) {
     playerSlots.forEach((p, i) => (encored[i * 2] = enc(p)));
     for (let slot = 0; slot < nSlots; slot++) encored[slot * 2 + 1] = enc(props.enemyOnField[slot]);
     encored.forEach((m, b) => m && lastMoves[b] === "MOVE_NONE" && (lastMoves[b] = m));
+    // Disable / Cursed Body: the move each battler can't use.
+    const disabled = ["", "", "", ""];
+    const dis = (m: Setup) => (m.disabled && m.moves.includes(m.disabled) ? m.disabled : "");
+    playerSlots.forEach((p, i) => (disabled[i * 2] = dis(p)));
+    for (let slot = 0; slot < nSlots; slot++) disabled[slot * 2 + 1] = dis(props.enemyOnField[slot]);
     const sc: Scenario = {
       doubles: props.doubles,
       player: { party: [...playerSlots, ...(props.bench ?? [])].slice(0, 6).map(toScenarioMon), active: playerSlots.map((_, i) => i), side: props.playerSide },
@@ -158,6 +163,7 @@ export function AiPanel(props: AiPanelProps) {
       lastLanded,
       lastHitBy,
       encored,
+      disabled,
       turnsOut: firstTurn ? [0, 0, 0, 0] : [1, 1, 1, 1],
       battleTurn: firstTurn ? 0 : 1,
     };

@@ -60,6 +60,8 @@ export interface Scenario {
   lastHitBy?: number[];
   /** Move each battler (ids 0-3) is locked into by Encore, "" if none. */
   encored?: string[];
+  /** Move each battler (ids 0-3) can't use (Disable, Cursed Body), "" if none. */
+  disabled?: string[];
   /** Turns each battler has been on the field (0 = just came in this turn). */
   turnsOut?: number[];
   battleTurn?: number;
@@ -223,6 +225,9 @@ export function buildState(sc: Scenario): BattleState {
       const pos = mon ? mon.moves.indexOf(enc) : -1;
       if (pos >= 0) { d.encoredMove = enc; d.encoredMovePos = pos; d.encoreTimer = 3; }
     }
+    // Disable / Cursed Body last 4 turns; the AI only reads whether a move is disabled, not how long for.
+    const dis = sc.disabled?.[b];
+    if (dis) { d.disabledMove = dis; d.disableTimer = 4; }
     return d;
   });
 

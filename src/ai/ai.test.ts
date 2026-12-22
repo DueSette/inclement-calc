@@ -144,3 +144,10 @@ test("absorber switch: reads the move that landed on the AI's Pokémon and who u
     lastLanded: ["MOVE_NONE", "MOVE_SURF", "MOVE_NONE", "MOVE_NONE"], lastHitBy: [0xff, 0, 0xff, 0xff] });
   assert.ok(hit > 0.3 && hit < 0.7, `p=${hit}`);
 });
+
+test("Disable / Cursed Body: the AI never picks its disabled move", () => {
+  const sc = scenario(mon("SPECIES_MARSHTOMP", 16, "ABILITY_TORRENT", ["MOVE_WATER_GUN", "MOVE_MUD_SHOT", "MOVE_TACKLE", "MOVE_GROWL"]), "TRAINER_ROXANNE_1", 16);
+  const r = predictTurn(() => buildState({ ...sc, disabled: ["", "MOVE_ROCK_TOMB", "", ""] }), 1, NO_TIME_LIMIT);
+  assert.ok(r.choices.length > 0);
+  assert.ok(r.choices.every((c) => !(c.choice.kind === "move" && c.choice.move === "MOVE_ROCK_TOMB")));
+});
