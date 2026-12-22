@@ -61,9 +61,12 @@ first living party members on the field.
 `data-source/generated/inclement/*.json` is generated from Inclement's source (pinned to commit `93e9673`, v1.13):
 
 ```bash
-npm run data:download   # 46 files, ~6 MB, into data-source/inclement/ (git-ignored)
+npm run data:download   # the source files the build reads, plus every map's events, scripts and block grid (~16 MB in all), into data-source/inclement/ (git-ignored)
 npm run data:build      # parse them into data-source/generated/inclement/
 ```
+
+`scripts/lib/walk-order.mjs` turns the maps into `areas.json`: each area's trainers in the order you walk into them.
+It finds each trainer's spot from the event whose script starts the battle, then walks the passable tiles from the area's entrance.
 
 `scripts/lib/cparse.mjs` is a small reader for the C tables (preprocessor conditionals and designated initializers).
 The source builds two variants behind `REBALANCED_VERSION`, which is on in the released source.

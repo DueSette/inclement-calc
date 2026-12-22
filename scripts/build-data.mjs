@@ -12,6 +12,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync } from 
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Defines, loadC, loadHeaders, parseTables, stripComments } from "./lib/cparse.mjs";
+import { buildAreas } from "./lib/walk-order.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = join(ROOT, "data-source/inclement");
@@ -396,6 +397,17 @@ write("learnsets.json", learnsets);
 write("trainers.json", trainers);
 write("typechart.json", typeChart);
 write("typechart-inverse.json", inverseTypeChart);
+
+// Trainers by area, in walking order (from the map files; see scripts/lib/walk-order.mjs).
+if (existsSync(join(SRC, "data/maps/map_groups.json"))) {
+  const { areas, unplaced } = buildAreas(SRC, trainers);
+  write("areas.json", areas);
+  console.log(`areas ${areas.length} (${areas.reduce((n, a) => n + a.spots.length, 0)} trainer spots)` +
+    (unplaced.length ? `; no spot found for ${unplaced.join(", ")}` : ""));
+} else {
+  warnings.push("no map files (run npm run data:download): areas.json is empty, so no walking order");
+  write("areas.json", []);
+}
 
 // Numeric constants the AI port uses (status bits, side/field flags, AI flags, battle config...).
 for (const h of ["include/battle.h", "include/battle_ai_util.h", "include/battle_ai_main.h"]) {

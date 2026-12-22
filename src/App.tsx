@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   abilities,
+  areas,
   items,
   meta,
   moves,
   species,
   trainerMonLevel,
+  trainerSpot,
   trainers,
   type Stats,
   type TrainerMon,
@@ -85,15 +87,65 @@ const trainerSearch = trainerOptions.map((o) => {
   return { ...o, name: t.name.toLowerCase(), words, mons };
 });
 
-type TrainerHit = (typeof trainerSearch)[number] & { hits?: string[] };
+/** area: set on an area's first trainer (the list shows the area's name above it); spot: its place on the way. */
+type TrainerHit = (typeof trainerSearch)[number] & { hits?: string[]; area?: string; spot?: number };
+const trainerByKey = new Map(trainerSearch.map((o) => [o.value, o]));
+const areaSearch = areas.map((a) => ({ ...a, words: searchWords(a.name) }));
 
-/** Trainers by name, class or id first; then trainers with a matching Pokémon in their team (hits: which ones). */
-function findTrainers(query: string, limit = 150): TrainerHit[] {
+// ---------- Your rival's version ----------
+// The rival has a team for each starter, and is May (you play Brendan) or Brendan (you play May). Ids end in YOUR
+// starter: TRAINER_MAY_ROUTE_103_MUDKIP is the May you meet when you chose Mudkip (she has Treecko).
+type Starter = "TREECKO" | "TORCHIC" | "MUDKIP";
+type RivalPref = { rival?: "MAY" | "BRENDAN"; starter?: Starter };
+const RIVAL_ID = /^TRAINER_(MAY|BRENDAN)_.+_(TREECKO|TORCHIC|MUDKIP)$/;
+const STARTER_LINES: Record<Starter, RegExp> = {
+  TREECKO: /^SPECIES_(TREECKO|GROVYLE|SCEPTILE)(_|$)/,
+  TORCHIC: /^SPECIES_(TORCHIC|COMBUSKEN|BLAZIKEN)(_|$)/,
+  MUDKIP: /^SPECIES_(MUDKIP|MARSHTOMP|SWAMPERT)(_|$)/,
+};
+const RIVAL_KEY = "inclement-calc.settings.rival";
+const loadRivalPref = (): RivalPref => { try { return JSON.parse(localStorage.getItem(RIVAL_KEY) ?? "{}"); } catch { return {}; } };
+/** Remember the version you chose (in the search, or from NuzDiary): the arrows and area lists follow it. */
+function rememberRival(key: string) {
+  const m = RIVAL_ID.exec(key);
+  if (m) try { localStorage.setItem(RIVAL_KEY, JSON.stringify({ rival: m[1], starter: m[2] })); } catch { /* storage off */ }
+}
+/** Your starter: the one starter line in your box (none or several: unknown). */
+function boxStarter(box: BoxEntry[]): Starter | undefined {
+  const found = (Object.keys(STARTER_LINES) as Starter[]).filter((st) => box.some((e) => STARTER_LINES[st].test(e.setup.species)));
+  return found.length === 1 ? found[0] : undefined;
+}
+/** A spot's trainers, yours first: the rival version for your starter (box first, else your last pick) and side. */
+function yourVersionFirst(ids: string[], pref: RivalPref): string[] {
+  if (ids.length < 2 || !ids.some((k) => RIVAL_ID.test(k))) return ids;
+  const score = (k: string) => {
+    const m = RIVAL_ID.exec(k);
+    return m ? (m[2] === pref.starter ? 2 : 0) + (m[1] === pref.rival ? 1 : 0) : -1;
+  };
+  return [...ids].sort((a, b) => score(b) - score(a));
+}
+
+/** Areas the query names first, each area's trainers in walking order; then trainers by name, class or id;
+ *  then trainers with a matching Pokémon in their team (hits: which ones). */
+function findTrainers(query: string, pref: RivalPref = {}, limit = 150): TrainerHit[] {
   const q = searchWords(query);
   if (!q.length) return trainerSearch.slice(0, limit);
   const matches = (words: string[]) => q.every((w) => words.some((x) => x.startsWith(w)));
+  const inAreas: TrainerHit[] = [];
+  const whole = q.join(" ");
+  for (const a of areaSearch.filter((a) => matches(a.words))
+    .sort((x, y) => +(y.name.toLowerCase() === whole) - +(x.name.toLowerCase() === whole))) {
+    let first = true;
+    a.spots.forEach((ids, spot) => yourVersionFirst(ids, pref).forEach((k) => {
+      const o = trainerByKey.get(k);
+      if (!o) return;
+      inAreas.push({ ...o, area: first ? a.name : undefined, spot: spot + 1 });
+      first = false;
+    }));
+  }
+  const listed = new Set(inAreas.map((o) => o.value));
   const byName = trainerSearch
-    .filter((o) => matches(o.words))
+    .filter((o) => !listed.has(o.value) && matches(o.words))
     // Best first: name is the query, name starts with it, then the rest alphabetically.
     .map((o) => ({ o, rank: o.name === q.join(" ") ? 0 : o.name.startsWith(q[0]) ? 1 : 2 }))
     .sort((a, b) => a.rank - b.rank || a.o.label.localeCompare(b.o.label))
@@ -101,22 +153,35 @@ function findTrainers(query: string, limit = 150): TrainerHit[] {
   const named = new Set(byName.map((o) => o.value));
   const byMon: TrainerHit[] = [];
   for (const o of trainerSearch) {
-    if (named.has(o.value)) continue;
+    if (named.has(o.value) || listed.has(o.value)) continue;
     const hits = o.mons.filter((m) => matches(m.words)).map((m) => m.species);
     if (hits.length) byMon.push({ ...o, hits });
   }
-  return [...byName, ...byMon].slice(0, limit);
+  return [...inAreas, ...byName, ...byMon].slice(0, limit);
 }
 
-function TrainerSearch({ value, onChange, placeholder }: { value: string; onChange: (k: string) => void; placeholder?: string }) {
+/** The trainers before and after this one on the way through its area (none at either end, or outside any area). */
+function trainerNeighbours(key: string, pref: RivalPref = {}) {
+  const at = trainerSpot[key];
+  if (!at) return null;
+  const a = areas[at.area];
+  const pick = (spot: number) => a.spots[spot] && yourVersionFirst(a.spots[spot], pref).find((k) => trainerByKey.has(k));
+  return { area: a.name, spot: at.spot, count: a.spots.length, prev: pick(at.spot - 1), next: pick(at.spot + 1) };
+}
+
+function TrainerSearch({ value, onChange, placeholder, rival }: {
+  value: string; onChange: (k: string) => void; placeholder?: string;
+  /** Your rival version, listed first at its spot. */
+  rival?: RivalPref;
+}) {
   const [query, setQuery] = useState<string | null>(null); // null = not searching: show the chosen trainer
   const [hi, setHi] = useState(0);
-  const results = query === null ? [] : findTrainers(query);
+  const results = query === null ? [] : findTrainers(query, rival);
   const current = trainerOptions.find((o) => o.value === value)?.label ?? "";
   const pick = (k: string) => { onChange(k); setQuery(null); (document.activeElement as HTMLElement | null)?.blur(); };
   return (
     <div className="trainer-search">
-      <input className="wide" placeholder={placeholder ?? "Search trainers: name, class, id or a Pokémon they use"} value={query ?? current}
+      <input className="wide" placeholder={placeholder ?? "Search trainers: name, class, id, area or a Pokémon they use"} value={query ?? current}
         onFocus={(e) => { setQuery(""); setHi(0); e.target.select(); }}
         onBlur={() => setQuery(null)}
         onChange={(e) => { setQuery(e.target.value); setHi(0); }}
@@ -129,9 +194,11 @@ function TrainerSearch({ value, onChange, placeholder }: { value: string; onChan
       {query !== null && (
         <ul className="trainer-results">
           {results.length ? results.map((o, i) => (
-            <li key={o.value} className={i === hi ? "hi" : ""} onMouseEnter={() => setHi(i)}
+            <Fragment key={o.value}>
+            {o.area && <li className="trainer-area-head">{o.area} <span className="muted">· in walking order</span></li>}
+            <li className={i === hi ? "hi" : ""} onMouseEnter={() => setHi(i)}
               onMouseDown={(e) => { e.preventDefault(); pick(o.value); }}>
-              <span>{o.label}</span>
+              <span>{o.spot !== undefined && <span className="trainer-spot">{o.spot}.</span>}{o.label}</span>
               {o.hits && (
                 <span className="trainer-hit" title="Has this Pokémon in the team">
                   {o.hits.map((sp) => (
@@ -140,6 +207,7 @@ function TrainerSearch({ value, onChange, placeholder }: { value: string; onChan
                 </span>
               )}
             </li>
+            </Fragment>
           )) : <li className="muted">No trainer matches</li>}
         </ul>
       )}
@@ -346,6 +414,7 @@ export default function App() {
   }));
   const [enemyTrainer, setEnemyTrainer] = useState<EnemyTrainer | null>(null);
   const [box, setBox] = useState<BoxEntry[]>(loadBox);
+  const starter = useMemo(() => boxStarter(box), [box]);
   const aiDebug = useRef<unknown>(null);
   // Settings, remembered in this browser.
   const [difficulty, setDifficultyOnly] = useState(() => localStorage.getItem(SETTINGS_KEY + "difficulty") ?? "Hard");
@@ -436,7 +505,7 @@ export default function App() {
     const level = h.playerLevel ?? playerLevel;
     if (h.difficulty) setDifficulty(h.difficulty);
     if (h.playerLevel) setPlayerLevel(h.playerLevel);
-    if (h.trainer) openFight(h.trainer, level, evsOn);
+    if (h.trainer) { rememberRival(h.trainer); openFight(h.trainer, level, evsOn); }
     if (h.trainerMissing) h.errors.unshift(`Couldn't find the trainer "${h.trainerMissing}" in Inclement's data: pick it in the opponent's panel.`);
     const saved = boxRef.current;
     const allKnown = h.mons.length > 0 && h.mons.every((m) => m.pid !== undefined && saved.some((e) => e.pid === m.pid));
@@ -770,7 +839,8 @@ export default function App() {
             canFaint={enemyTrainer?.trainer === trainerKey} fainted={enemyTrainer?.trainer === trainerKey ? enemyTrainer.fainted ?? [] : []}
             onToggleFainted={toggleFainted} difficulty={difficulty} setDifficulty={setDifficulty}
             trainerEvs={trainerEvs} setTrainerEvs={setTrainerEvs}
-            playerLevel={playerLevel} setPlayerLevel={setPlayerLevel} trainer={trainerKey} setTrainer={setTrainerKey} />} />
+            playerLevel={playerLevel} setPlayerLevel={setPlayerLevel} trainer={trainerKey} setTrainer={setTrainerKey}
+            starter={starter} />} />
       </div>
       <Footer />
     </main>
@@ -1160,7 +1230,7 @@ function FieldPanel(p: {
 
 // ---------- Trainer loader (opponent panel) ----------
 
-function TrainerLoader({ onLoad, doubles, partner, split, setPartner, active, fainted, canFaint, onToggleFainted, difficulty, setDifficulty, trainerEvs, setTrainerEvs, playerLevel, setPlayerLevel, trainer, setTrainer }: {
+function TrainerLoader({ onLoad, doubles, partner, split, setPartner, active, fainted, canFaint, onToggleFainted, difficulty, setDifficulty, trainerEvs, setTrainerEvs, playerLevel, setPlayerLevel, trainer, setTrainer, starter }: {
   onLoad: (trainer: string, party: Setup[], index: number, isDouble: boolean) => void;
   doubles: boolean;
   /** Two-trainer battle partner (loaded trainer only), and where its Pokémon start in the party. */
@@ -1181,11 +1251,26 @@ function TrainerLoader({ onLoad, doubles, partner, split, setPartner, active, fa
   setPlayerLevel: (n: number) => void;
   trainer: string;
   setTrainer: (k: string) => void;
+  /** Your starter, from your box. */
+  starter?: Starter;
 }) {
   const t = trainers[trainer];
+  const saved = loadRivalPref();
+  const rival: RivalPref = { rival: saved.rival, starter: starter ?? saved.starter };
+  const nav = trainerNeighbours(trainer, rival);
+  const pickTrainer = (k: string) => { rememberRival(k); setTrainer(k); };
+  const navButton = (k: string | undefined, sign: string, word: string) => (
+    <button className="icon trainer-nav" style={k ? undefined : { visibility: "hidden" }} disabled={!k}
+      title={k ? `${word} in ${nav?.area}: ${trainerByKey.get(k)?.label}` : undefined} onClick={() => k && setTrainer(k)}>{sign}</button>
+  );
   return (
     <div className="trainer">
-      <TrainerSearch value={trainer} onChange={setTrainer} />
+      <div className="trainer-search-row">
+        {nav && navButton(nav.prev, "‹", "Before")}
+        <TrainerSearch value={trainer} onChange={pickTrainer} rival={rival} />
+        {nav && navButton(nav.next, "›", "Next")}
+      </div>
+      {nav && <div className="muted small trainer-where">{nav.area} · trainer {nav.spot + 1} of {nav.count} on the way through</div>}
       <div className="line">
         <label className="inline" title="Trainers' levels scale from this. It follows the highest level in your planning area; you can also type it.">Level cap
           <input type="number" min={1} max={100} value={playerLevel} onChange={(e) => setPlayerLevel(clamp(+e.target.value, 1, 100))} />

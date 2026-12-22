@@ -965,3 +965,13 @@ tr.nat-down th { color: var(--foe); }
 }
 .disable-btn:hover { opacity: 1; border-color: var(--border); }
 .disable-btn.on { opacity: 1; color: #fff; background: #dc5a5a; border-color: #dc5a5a; }
+
+/* Trainer search: an area's trainers in walking order, and the ‹ › arrows to step through them. */
+.trainer-results li.trainer-area-head { cursor: default; font-weight: 600; font-size: 0.82em; padding-top: 7px;
+  color: var(--accent); background: none; border-top: 1px solid var(--border); justify-content: flex-start; }
+.trainer-results li.trainer-area-head:first-child { border-top: none; }
+.trainer-spot { display: inline-block; min-width: 1.8em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.trainer-search-row { display: flex; align-items: center; gap: 4px; }
+.trainer-search-row .trainer-search { flex: 1; min-width: 0; }
+.trainer-nav { font-size: 1.25em; line-height: 1; padding: 2px 8px; }
+.trainer-where { margin-top: 2px; }

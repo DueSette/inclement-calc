@@ -10,6 +10,7 @@ import trainersJson from "../../data-source/generated/inclement/trainers.json" w
 import typeChartJson from "../../data-source/generated/inclement/typechart.json" with { type: "json" };
 import inverseTypeChartJson from "../../data-source/generated/inclement/typechart-inverse.json" with { type: "json" };
 import metaJson from "../../data-source/generated/inclement/meta.json" with { type: "json" };
+import areasJson from "../../data-source/generated/inclement/areas.json" with { type: "json" };
 
 export type StatId = "hp" | "atk" | "def" | "spa" | "spd" | "spe";
 export type Stats = Record<StatId, number>;
@@ -119,6 +120,14 @@ export const typeChart = typeChartJson as Record<string, Record<string, number>>
 export const inverseTypeChart = inverseTypeChartJson as Record<string, Record<string, number>>;
 export const typeChartFor = (inverse?: boolean) => (inverse ? inverseTypeChart : typeChart);
 export const meta = metaJson;
+
+/** An area (a route, a dungeon, a gym...) and its trainers in the order you walk into them. Each spot lists the
+ *  trainers who can stand there: usually one; a rival's versions (by starter), or the Champion's. */
+export interface Area { name: string; spots: string[][] }
+export const areas = areasJson as Area[];
+/** Where a trainer stands: its area and spot (the first, if it is in two). */
+export const trainerSpot: Record<string, { area: number; spot: number }> = {};
+areas.forEach((a, area) => a.spots.forEach((ids, spot) => ids.forEach((t) => { trainerSpot[t] ??= { area, spot }; })));
 
 /** Level of a trainer's Pokémon, as CreateNPCTrainerParty works it out. */
 export function trainerMonLevel(mon: TrainerMon, playerHighestLevel: number): number {

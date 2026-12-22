@@ -70,6 +70,13 @@ function InfoContent() {
           <li><b>Trainer search</b>: type a name, class or id, or a Pokémon (e.g. "aggron") to find the trainers who use
             it. Name matches come first; trainers found by Pokémon show which of their Pokémon matched. Works in the
             Partner trainer search too.</li>
+          <li><b>Trainers by area</b>: type an area ("magma hideout", "route 110", "rustboro gym") to list its
+            trainers in the order you walk into them, worked out from the game's maps: distance from the side you
+            enter from, with the gym leader last. A trainer in an area gets <b>‹ ›</b> arrows to load the one before or
+            after it on the way. There are none past the area's first and last trainer, or for trainers met elsewhere
+            (rematches, the Battle Frontier). Your rival has a version for each starter, May or Brendan: the arrows land on
+            yours, and area lists show it first. Your starter comes from your box (when it holds one starter line), May
+            or Brendan from the last rival you picked in the search or that NuzDiary sent.</li>
           <li><b>Inverse battle</b> (Field panel): the game's inverse type chart, so super effective and not very
             effective swap and immunities become weaknesses. It covers damage, Stealth Rock and the AI. As in Inclement,
             Flying types and Levitate still dodge Ground moves, since that check isn't part of the chart. It turns on by
