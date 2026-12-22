@@ -762,9 +762,9 @@ export default function App() {
       </header>
 
       <section className="movebar">
-        <MoveButtons terrain={terrain} setup={pMon} results={pResults} alts={pAlts} attacker={pBattler} defender={eBattler} align="left" order={firstBadge("player")} onCrit={(i) => toggleCrit("player", pMon, i)} onDisable={(i) => toggleDisabled("player", pMon, i)}
+        <MoveButtons doubles={doubles} terrain={terrain} setup={pMon} results={pResults} alts={pAlts} attacker={pBattler} defender={eBattler} align="left" order={firstBadge("player")} onCrit={(i) => toggleCrit("player", pMon, i)} onDisable={(i) => toggleDisabled("player", pMon, i)}
           selected={isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "player", index: i })} />
-        <MoveButtons terrain={terrain} setup={eMon} results={eResults} alts={eAlts} attacker={eBattler} defender={pBattler} align="right" order={firstBadge("enemy")} onCrit={(i) => toggleCrit("enemy", eMon, i)} onDisable={(i) => toggleDisabled("enemy", eMon, i)}
+        <MoveButtons doubles={doubles} terrain={terrain} setup={eMon} results={eResults} alts={eAlts} attacker={eBattler} defender={pBattler} align="right" order={firstBadge("enemy")} onCrit={(i) => toggleCrit("enemy", eMon, i)} onDisable={(i) => toggleDisabled("enemy", eMon, i)}
           selected={!isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "enemy", index: i })} />
       </section>
       {doubles && (
@@ -944,7 +944,26 @@ function lockReason(s: Setup, m: string): string {
   return "";
 }
 
+/** Doubles: a move that hits more than one Pokémon, or picks its target at random. */
+function moveReach(m: string): { label: string; cls: string; title: string } | null {
+  const mv = moves[m];
+  const dmg = mv.category !== "Status";
+  switch (mv.target) {
+    case "MOVE_TARGET_BOTH":
+      return { label: "2 foes", cls: "both", title: `Hits both foes${dmg ? ". The damage shown has the ×0.75 for hitting more than one" : ""}` };
+    case "MOVE_TARGET_FOES_AND_ALLY":
+      return { label: "all 3", cls: "all", title: `Hits both foes and your partner too${dmg ? ". The damage shown has the ×0.75 for hitting more than one" : ""}` };
+    case "MOVE_TARGET_RANDOM":
+      return { label: "random", cls: "random", title: m === "MOVE_UPROAR"
+        ? "Picks a random foe each turn, for 3 turns"
+        : "Picks a random foe each turn while you're locked into it (2–3 turns), then confuses you" };
+    default:
+      return null;
+  }
+}
+
 function MoveButtons(props: {
+  doubles: boolean;
   terrain: Terrain;
   setup: Setup;
   results: (DamageResult | null)[];
@@ -977,6 +996,10 @@ function MoveButtons(props: {
                   {priority > 0 ? "+" : ""}{priority}
                 </span>
               );
+            })()}
+            {m && props.doubles && (() => {
+              const r = moveReach(m);
+              return r && <span className={`move-reach ${r.cls}`} title={r.title}>{r.label}</span>;
             })()}
             {m && <span className="move-pp" title={`${moves[m].pp} PP (before PP Ups)`}>{moves[m].pp} PP</span>}
           </button>

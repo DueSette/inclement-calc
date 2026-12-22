@@ -87,6 +87,9 @@ function InfoContent() {
             together, as the game does.</li>
           <li><b>Encored</b>: pick the move it's locked into. Its other moves are struck through, the AI only picks
             that move (or switches: see below), and it won't try Encore on a Pokémon that's already Encored.</li>
+          <li><b>2 foes / all 3 / random</b> on a move (doubles only): it hits both foes (Rock Slide, Dazzling Gleam), both foes
+            and your partner (Earthquake, Surf), or a random foe each turn (Outrage, Thrash, Petal Dance, Uproar). Damage
+            for moves that hit more than one is shown with the ×0.75 the game applies.</li>
           <li><b>⊘ next to a move</b>: marks it disabled (Disable, Cursed Body). It's struck through and the AI won't
             pick it (or, on your side, knows you can't use it). One move at a time, as in the game: marking another moves it.</li>
           <li><b>Opponent's team</b> (bottom of its panel): click a Pokémon to send it out; <b>KO</b> or right-click
