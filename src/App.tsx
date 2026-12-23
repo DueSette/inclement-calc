@@ -248,6 +248,8 @@ export interface Setup {
   baseAbility?: string;
   /** Per move slot: count it as a critical hit. */
   crits?: boolean[];
+  /** Per move slot, for 2–5 hit moves: how many hits to count (unset: the game's odds). */
+  hitCounts?: (number | null)[];
   /** Move it is locked into by Encore (the AI uses this; other moves show as locked). */
   encore?: string;
   /** Move it can't use: Disable or Cursed Body (the game holds one at a time; the AI uses this). */
@@ -635,13 +637,13 @@ export default function App() {
     return { against: eMon.species, byId };
   }, [box, eMon, eBattler, field, enemy.side, player.side, playerLevel, trainerEvs]); // eslint-disable-line react-hooks/exhaustive-deps
   const resultsOf = (battle: Battle, s: Setup) =>
-    s.moves.map((m, i) => (m ? calculateDamage(battle, m, { ...ctxOf(s), isCrit: !!s.crits?.[i] }) : null));
+    s.moves.map((m, i) => (m ? calculateDamage(battle, m, { ...ctxOf(s), isCrit: !!s.crits?.[i], hitCount: s.hitCounts?.[i] ?? undefined }) : null));
   // The other damage for situational moves; `likely` when the turn order shown makes it happen (same priority).
   const altsOf = (battle: Battle, s: Setup, firstNow: boolean | null): (AltResult | null)[] =>
     s.moves.map((m, i) => {
       const sit = m ? situationalFor(m, s.abilityOff ? "" : s.ability) : null;
       if (!m || !sit) return null;
-      const result = calculateDamage(battle, m, { ...ctxOf(s), isCrit: !!s.crits?.[i], ...sit.ctx });
+      const result = calculateDamage(battle, m, { ...ctxOf(s), isCrit: !!s.crits?.[i], hitCount: s.hitCounts?.[i] ?? undefined, ...sit.ctx });
       if (!result.rolls.length) return null;
       const likely = firstNow !== null && moves[m].priority === 0 && (sit.order === "first" ? firstNow : sit.order === "last" ? !firstNow : false);
       return { tell: sit.tell, result, likely };
@@ -649,6 +651,10 @@ export default function App() {
   const toggleDisabled = (which: "player" | "enemy", s: Setup, i: number) => {
     const m = s.moves[i];
     updateSlot(which, which === "player" ? pSel : eSel, { ...s, disabled: s.disabled === m ? undefined : m });
+  };
+  const setHits = (which: "player" | "enemy", s: Setup, i: number, n: number | null) => {
+    const hitCounts = [0, 1, 2, 3].map((j) => (j === i ? n : s.hitCounts?.[j] ?? null));
+    updateSlot(which, which === "player" ? pSel : eSel, { ...s, hitCounts });
   };
   const toggleCrit = (which: "player" | "enemy", s: Setup, i: number) => {
     const crits = [0, 1, 2, 3].map((j) => (j === i ? !s.crits?.[j] : !!s.crits?.[j]));
@@ -831,9 +837,9 @@ export default function App() {
       </header>
 
       <section className="movebar">
-        <MoveButtons doubles={doubles} magicRoom={!!rooms.magicRoom} terrain={terrain} setup={pMon} results={pResults} alts={pAlts} attacker={pBattler} defender={eBattler} align="left" order={firstBadge("player")} onCrit={(i) => toggleCrit("player", pMon, i)} onDisable={(i) => toggleDisabled("player", pMon, i)}
+        <MoveButtons doubles={doubles} magicRoom={!!rooms.magicRoom} terrain={terrain} setup={pMon} results={pResults} alts={pAlts} attacker={pBattler} defender={eBattler} align="left" order={firstBadge("player")} onCrit={(i) => toggleCrit("player", pMon, i)} onDisable={(i) => toggleDisabled("player", pMon, i)} onHits={(i, n) => setHits("player", pMon, i, n)}
           selected={isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "player", index: i })} />
-        <MoveButtons doubles={doubles} magicRoom={!!rooms.magicRoom} terrain={terrain} setup={eMon} results={eResults} alts={eAlts} attacker={eBattler} defender={pBattler} align="right" order={firstBadge("enemy")} onCrit={(i) => toggleCrit("enemy", eMon, i)} onDisable={(i) => toggleDisabled("enemy", eMon, i)}
+        <MoveButtons doubles={doubles} magicRoom={!!rooms.magicRoom} terrain={terrain} setup={eMon} results={eResults} alts={eAlts} attacker={eBattler} defender={pBattler} align="right" order={firstBadge("enemy")} onCrit={(i) => toggleCrit("enemy", eMon, i)} onDisable={(i) => toggleDisabled("enemy", eMon, i)} onHits={(i, n) => setHits("enemy", eMon, i, n)}
           selected={!isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "enemy", index: i })} />
       </section>
       <div className="turn-order" title={`Turn order for moves of the same priority${turnChips.some((m) => m.tie) ? ". Equal Speeds: a coin flip each turn" : ""}`}>
@@ -848,7 +854,7 @@ export default function App() {
       <MainResult attacker={selSetup} defenderSetup={isPlayer ? eMon : pMon} index={selIndex}
         result={selIndex >= 0 ? (isPlayer ? pResults : eResults)[selIndex] : null}
         defender={isPlayer ? eBattler : pBattler} battle={isPlayer ? playerBattle : enemyBattle}
-        ctx={{ ...ctxOf(selSetup), isCrit: !!selSetup.crits?.[selIndex] }}
+        ctx={{ ...ctxOf(selSetup), isCrit: !!selSetup.crits?.[selIndex], hitCount: selSetup.hitCounts?.[selIndex] ?? undefined }}
         others={isPlayer ? [eAlly, pBattler, pAlly] : [pAlly, eBattler, eAlly]} />
 
       <div className="grid">
@@ -948,8 +954,10 @@ function rangeText(r: DamageResult | null, defender: Battler): string {
   if (!r) return "";
   if (!r.rolls.length) return r.note?.startsWith("Status move") ? "status" : r.note ?? "—";
   const max = defender.stats.hp;
-  const lo = r.rolls[0];
-  const hi = r.rolls[r.rolls.length - 1];
+  // Multi-hit moves: the total for the fewest hits' low roll to the most hits' high roll.
+  const counts = r.hits?.map((h) => h.count) ?? [1];
+  const lo = r.rolls[0] * Math.min(...counts);
+  const hi = r.rolls[r.rolls.length - 1] * Math.max(...counts);
   return lo === hi ? `${pctOf(lo, max)}%` : `${pctOf(lo, max)} – ${pctOf(hi, max)}%`;
 }
 
@@ -1043,6 +1051,7 @@ function MoveButtons(props: {
   onPick: (i: number) => void;
   onCrit: (i: number) => void;
   onDisable: (i: number) => void;
+  onHits: (i: number, n: number | null) => void;
   order: { cls: string; text: string };
 }) {
   return (
@@ -1072,6 +1081,33 @@ function MoveButtons(props: {
             {m && <span className="move-pp" title={`${moves[m].pp} PP (before PP Ups)`}>{moves[m].pp} PP</span>}
           </button>
           <span className="move-dmg">
+            {m && props.results[i]?.tripleKick && (() => {
+              const t = props.results[i]!.tripleKick!;
+              const pc = (x: number) => `${Math.round(x * 100)}%`;
+              return (
+                <select className="hits-sel" value={t.count} onChange={(e) => props.onHits(i, Number(e.target.value) === 3 ? null : Number(e.target.value))}
+                  title={`How many hits to count (powers ${t.powers.join(", ")} in Inclement: the power rises 20 per hit). `
+                    + (t.sure ? "Skill Link / No Guard: all 3 hits land." : `Each hit after the first checks accuracy again and a miss ends the move: once the first hit lands, 1 hit ${pc(t.odds[0])}, 2 hits ${pc(t.odds[1])}, 3 hits ${pc(t.odds[2])} (base accuracy)`)}>
+                  {[1, 2, 3].map((n) => <option key={n} value={n}>×{n}</option>)}
+                </select>
+              );
+            })()}
+            {m && props.results[i]?.hits && props.results[i]!.rolls.length > 0 && (() => {
+              const r = props.results[i]!;
+              const skillLink = !props.attacker.gastroAcid && props.attacker.ability === "ABILITY_SKILL_LINK";
+              if (moves[m].effect !== "EFFECT_MULTI_HIT" || skillLink) {
+                const n = r.hits![0].count;
+                return <span className="hits-fixed" title={`Hits ${n} times${skillLink ? " (Skill Link)" : ""}: the damage is for all ${n} hits`}>×{n}</span>;
+              }
+              return (
+                <select className="hits-sel" value={props.setup.hitCounts?.[i] ?? ""}
+                  onChange={(e) => props.onHits(i, e.target.value ? Number(e.target.value) : null)}
+                  title="How many hits to count. 2–5: the game's odds (2 hits 1/6, 3 hits 1/3, 4 hits 1/4, 5 hits 1/4), so the damage runs from 2 low rolls to 5 high rolls and the KO chances weigh each count">
+                  <option value="">×2–5</option>
+                  {[2, 3, 4, 5].map((n) => <option key={n} value={n}>×{n}</option>)}
+                </select>
+              );
+            })()}
             {m ? rangeText(props.results[i], props.defender) : "—"}
             {m && (() => {
               const max = props.attacker.stats.hp;
@@ -1181,8 +1217,11 @@ function MainResult(props: {
     );
   }
   const max = props.defender.stats.hp;
-  const lo = r.rolls[0];
-  const hi = r.rolls[r.rolls.length - 1];
+  // Multi-hit moves: totals for all the hits (fewest hits × low roll to most hits × high roll); the rolls listed are per hit.
+  const counts = r.hits?.map((h) => h.count) ?? [1];
+  const minHits = Math.min(...counts), maxHits = Math.max(...counts);
+  const lo = r.rolls[0] * minHits;
+  const hi = r.rolls[r.rolls.length - 1] * maxHits;
   // Entry hazards on the defender's side count as it switching in: less HP, so no Sturdy / Focus Sash.
   const hz = entryHazardDamage(props.defender, props.battle.defenderSide, props.battle.field);
   // End-of-turn damage and healing (weather, status, Leftovers...) count between uses of the move.
@@ -1204,8 +1243,12 @@ function MainResult(props: {
   const other = r.fixed ? null : calculateDamage(props.battle, move, { ...props.ctx, isCrit: !isCrit });
   const extras = [
     isCrit && "critical hit",
-    r.hits && `${r.hits.map((h) => h.count).join("/")} hits${r.hits.length > 1 ? ` (${r.hits.map((h) => `${Math.round(h.chance * 100)}%`).join("/")})` : ""}, damage per hit`,
-    other && other.rolls.length > 0 && `${isCrit ? "no crit" : "crit"} ${other.rolls[0]}–${other.rolls[other.rolls.length - 1]} (${(r.critChance * 100).toFixed(1)}% crit chance)`,
+    r.hits && (r.hits.length > 1
+      ? `${minHits}–${maxHits} hits (${r.hits.map((h) => `${h.count}: ${Math.round(h.chance * 100)}%`).join(", ")}), ${r.rolls[0]}–${r.rolls[r.rolls.length - 1]} per hit`
+      : `${maxHits} hits of ${r.rolls[0]}–${r.rolls[r.rolls.length - 1]}`),
+    r.tripleKick && `${r.tripleKick.count} hit${r.tripleKick.count > 1 ? "s" : ""} (power ${r.tripleKick.powers.join(" + ")}): ${r.tripleKick.perHit.map(([a, b]) => `${a}–${b}`).join(" + ")}`
+      + (r.tripleKick.sure || r.tripleKick.count === 1 ? "" : `; all ${r.tripleKick.count} land ${Math.round((r.tripleKick.count === 3 ? r.tripleKick.odds[2] : 1 - r.tripleKick.odds[0]) * 100)}% of the time once the first hits`),
+    other && other.rolls.length > 0 && `${isCrit ? "no crit" : "crit"} ${other.rolls[0] * minHits}–${other.rolls[other.rolls.length - 1] * maxHits}${r.hits ? " (all hits)" : ""} (${(r.critChance * 100).toFixed(1)}% crit chance)`,
     `${r.moveType}${r.fixed ? "" : `, ×${r.effectiveness}`}`,
     r.note,
   ].filter(Boolean);
@@ -1217,7 +1260,7 @@ function MainResult(props: {
         {ko?.text ? ` — ${ko.text}` : ""}
       </div>
       <div className="muted">{extras.join(" · ")}</div>
-      <div className="rolls">Possible damage amounts: ({rolls})</div>
+      <div className="rolls">Possible damage amounts{r.hits ? " per hit" : r.tripleKick && r.tripleKick.count > 1 ? " (all hits, same roll each)" : ""}: ({rolls})</div>
     </section>
   );
 }

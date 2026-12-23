@@ -205,6 +205,29 @@ test("multi-hit odds follow the code, not its comment", () => {
   assert.deepEqual(calculateDamage(battle(swampert(), metagross()), "MOVE_DOUBLE_KICK").hits, [{ count: 2, chance: 1 }]);
 });
 
+test("Triple Kick: 3 hits of power 40, 60, 80 in Inclement, added up; a chosen count of 1-2; later hits re-check accuracy", () => {
+  const b = battle(mon("SPECIES_HITMONTOP", "ABILITY_INTIMIDATE"), metagross());
+  const r = calculateDamage(b, "MOVE_TRIPLE_KICK");
+  assert.deepEqual(r.tripleKick?.powers, [40, 60, 80]);
+  const one = calculateDamage(b, "MOVE_TRIPLE_KICK", { tripleKickPower: 20 });
+  const two = calculateDamage(b, "MOVE_TRIPLE_KICK", { tripleKickPower: 40 });
+  const three = calculateDamage(b, "MOVE_TRIPLE_KICK", { tripleKickPower: 60 });
+  assert.equal(r.rolls[15], one.rolls[15] + two.rolls[15] + three.rolls[15]);
+  assert.deepEqual(calculateDamage(b, "MOVE_TRIPLE_KICK", { hitCount: 1 }).rolls, one.rolls);
+  const [p1, p2, p3] = r.tripleKick!.odds;
+  assert.ok(Math.abs(p1 - 0.1) < 1e-9 && Math.abs(p2 - 0.09) < 1e-9 && Math.abs(p3 - 0.81) < 1e-9);
+  const sl = calculateDamage(battle(mon("SPECIES_HITMONTOP", "ABILITY_SKILL_LINK"), metagross()), "MOVE_TRIPLE_KICK");
+  assert.equal(sl.tripleKick?.sure, true);
+});
+
+test("multi-hit: a chosen hit count replaces the odds; Skill Link stays at 5; fixed-hit moves ignore it", () => {
+  const b = battle(mon("SPECIES_BRELOOM", "ABILITY_EFFECT_SPORE"), metagross());
+  assert.deepEqual(calculateDamage(b, "MOVE_BULLET_SEED", { hitCount: 3 }).hits, [{ count: 3, chance: 1 }]);
+  const sl = battle(mon("SPECIES_BRELOOM", "ABILITY_SKILL_LINK"), metagross());
+  assert.deepEqual(calculateDamage(sl, "MOVE_BULLET_SEED", { hitCount: 2 }).hits, [{ count: 5, chance: 1 }]);
+  assert.deepEqual(calculateDamage(battle(swampert(), metagross()), "MOVE_DOUBLE_KICK", { hitCount: 4 }).hits, [{ count: 2, chance: 1 }]);
+});
+
 // ---------- Doubles: partner abilities ----------
 
 test("doubles: Friend Guard, Battery, Plus/Minus need doubles and a live ally", () => {

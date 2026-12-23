@@ -55,6 +55,9 @@ export interface DamageResult {
   hitChance?: number;
   /** Fixed damage: no random roll, no crit (rolls may hold Psywave's 101 values). */
   fixed?: boolean;
+  /** Triple Kick / Triple Axel: hits counted (rolls are their total), each hit's power and damage range, and the
+   * chance of exactly 1, 2 or 3 hits once the first lands (each later hit checks accuracy; base accuracy only). */
+  tripleKick?: { count: number; powers: number[]; perHit: [number, number][]; odds: number[]; sure: boolean };
   /** At full HP the target survives a KO hit at 1 HP (Cmd_adjustdamage). */
   hangsOn?: "Focus Sash" | "Sturdy";
   /** Focus Band: % chance to survive a KO hit at 1 HP. */
@@ -117,6 +120,36 @@ export function calculateDamage(battle: Battle, moveId: string, ctx: MoveContext
       rolls: first.rolls.map((_, i) => each.reduce((t, r) => t + r.rolls[i], 0)),
       basePower: each.reduce((t, r) => t + r.basePower, 0),
       note: `${party.length} hit${party.length > 1 ? "s" : ""} (powers ${each.map((r) => r.basePower).join(", ")}); totals add the same roll for every hit.`,
+    };
+  }
+
+  // Triple Kick / Triple Axel in Inclement: up to 3 hits (CANCELLER_MULTIHIT_MOVES). Each hit runs the script again and
+  // adds 20 to sTRIPLE_KICK_POWER before hitting; the counter is only cleared once per move (CANCELLER_FLAGS), so the
+  // hits have power 20+20, 20+40, 20+60. Every hit after the first checks accuracy again unless the user has Skill Link
+  // (Cmd_accuracycheck), and a miss ends the move.
+  if (effect === "EFFECT_TRIPLE_KICK" && ctx.tripleKickPower === undefined && !ctx.formulaOnly) {
+    const n = ctx.hitCount && ctx.hitCount >= 1 && ctx.hitCount <= 3 ? ctx.hitCount : 3;
+    const each = [1, 2, 3].slice(0, n).map((k) => calculateDamage(battle, moveId, { ...ctx, tripleKickPower: 20 * k }));
+    const first = each[0];
+    if (!first.rolls.length) return first;
+    const sure = (atk.ability === "ABILITY_SKILL_LINK" && !atk.gastroAcid)
+      || atk.ability === "ABILITY_NO_GUARD" || def.ability === "ABILITY_NO_GUARD";
+    const a = sure ? 1 : (move.accuracy || 100) / 100;
+    return {
+      ...first,
+      rolls: first.rolls.map((_, i) => each.reduce((t, r) => t + r.rolls[i], 0)),
+      basePower: each[n - 1].basePower,
+      // Sturdy / Focus Sash only hold for one hit: the next hit gets through.
+      ...(n > 1 ? { hangsOn: undefined } : {}),
+      tripleKick: {
+        count: n,
+        powers: each.map((r) => r.basePower),
+        perHit: each.map((r) => [r.rolls[0], r.rolls[r.rolls.length - 1]] as [number, number]),
+        // Once the first hit lands: exactly 1, 2 or 3 hits.
+        odds: [1 - a, a * (1 - a), a * a],
+        sure,
+      },
+      note: undefined,
     };
   }
 
@@ -416,7 +449,11 @@ export function calculateDamage(battle: Battle, moveId: string, ctx: MoveContext
 
   // --- Hit count (Cmd_setmultihitcounter, FLAG_TWO_STRIKES, Triple Kick, Surging Strikes) ---
   let hits: DamageResult["hits"];
-  if (effect === "EFFECT_MULTI_HIT") hits = atkAbility === "ABILITY_SKILL_LINK" ? [{ count: 5, chance: 1 }] : MULTI_HIT_ODDS;
+  if (effect === "EFFECT_MULTI_HIT") {
+    hits = atkAbility === "ABILITY_SKILL_LINK" ? [{ count: 5, chance: 1 }]
+      : ctx.hitCount && ctx.hitCount >= 2 && ctx.hitCount <= 5 ? [{ count: ctx.hitCount, chance: 1 }]
+      : MULTI_HIT_ODDS;
+  }
   else if (flags.has("FLAG_TWO_STRIKES")) hits = [{ count: 2, chance: 1 }];
   else if (moveId === "MOVE_SURGING_STRIKES") hits = [{ count: 3, chance: 1 }];
   const extra: Partial<DamageResult> = { critChance, ...survival, ...(hits ? { hits } : {}) };
@@ -432,7 +469,7 @@ export function calculateDamage(battle: Battle, moveId: string, ctx: MoveContext
     if (!atk.item) return empty({ moveType, note: "Fails: the user has no held item." });
     effectNote = "Inclement never sets Fling's power (a 'todo' in CalcMoveBasePower), so it hits with power 1. Check in game.";
   } else if (effect === "EFFECT_TRIPLE_KICK") {
-    effectNote = "Hits up to 3 times; power rises each hit (shown: this hit).";
+    // The hits are added up above; nothing to add here.
   }
 
   // --- CalcMoveBasePower ---

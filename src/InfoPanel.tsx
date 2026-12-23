@@ -67,6 +67,13 @@ function InfoContent() {
             a share of the HP actually taken off; Rock Head stops it, but Magic Guard doesn't in Inclement. Inclement's
             <b>Shell Bell</b> heals a third of the HP the holder is missing (after recoil), so it shows nothing at full HP.
             Sheer Force turns off Life Orb and Shell Bell on the moves it boosts.</li>
+          <li><b>Multi-hit moves</b> show their damage for all the hits. Pin Missile, Icicle Spear and the other 2–5 hit
+            moves get a <b>×2–5</b> picker: left at ×2–5 it uses the game's odds (2 hits 1/6, 3 hits 1/3, 4 and 5 hits
+            1/4 each), so the range runs from 2 low rolls to 5 high rolls; pick ×2…×5 to count that many hits. Skill
+            Link always hits 5 times. Moves that always hit twice (Double Kick, Dual Wingbeat...) show ×2.
+            <b>Triple Kick / Triple Axel</b> get ×1–×3 (default ×3): in Inclement their hits have power 40, 60 and 80,
+            and each hit after the first checks accuracy again (90%), ending the move on a miss, unless the user has
+            Skill Link.</li>
           <li><b>Side effects</b> show as small chips after the damage: <b>BRN / PAR / FRZ / PSN / TOX / SLP / CNF</b>,
             <b>flinch</b>, and stat changes (<b>▼</b> red, <b>▲</b> green; outlined when they change the user's own stats).
             The small number is the % chance; no number means it always happens. Serene Grace doubles the chance and

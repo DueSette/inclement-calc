@@ -118,6 +118,9 @@ export interface MoveContext {
   rolloutHit?: number;
   magnitudePower?: number;
   presentPower?: number;
+  /** 2–5 hit moves (Pin Missile, Icicle Spear...): count this many hits instead of the game's odds (Skill Link keeps 5).
+   * Triple Kick / Triple Axel: 1–3 hits (default 3). */
+  hitCount?: number;
   /** Triple Kick / Triple Axel: power added by the earlier hits. */
   tripleKickPower?: number;
   helpingHand?: boolean;
