@@ -614,6 +614,15 @@ export default function App() {
   const withRank = ranked
     .map((m) => ({ ...m, rank: 1 + ranked.filter((x) => faster(x.speed, m.speed)).length, tie: ranked.some((x) => x !== m && x.speed === m.speed) }))
     .sort((x, y) => x.rank - y.rank);
+  // The turn-order strip under the moves: all four in doubles, the two in singles.
+  const turnChips = doubles ? withRank : (() => {
+    const two = [
+      { side: "player" as const, slot: 0, species: pMon.species, speed: pSpeed },
+      { side: "enemy" as const, slot: 0, species: eMon.species, speed: eSpeed },
+    ];
+    return two.map((m) => ({ ...m, rank: 1 + two.filter((x) => faster(x.speed, m.speed)).length, tie: pSpeed === eSpeed }))
+      .sort((x, y) => x.rank - y.rank);
+  })();
   const ORD = ["1st", "2nd", "3rd", "4th"];
   const firstBadge = (side: "player" | "enemy") => {
     if (doubles) {
@@ -767,16 +776,14 @@ export default function App() {
         <MoveButtons doubles={doubles} terrain={terrain} setup={eMon} results={eResults} alts={eAlts} attacker={eBattler} defender={pBattler} align="right" order={firstBadge("enemy")} onCrit={(i) => toggleCrit("enemy", eMon, i)} onDisable={(i) => toggleDisabled("enemy", eMon, i)}
           selected={!isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "enemy", index: i })} />
       </section>
-      {doubles && (
-        <div className="turn-order" title="Turn order for moves of the same priority">
-          <span className="muted small">Turn order{rooms.trickRoom ? " (Trick Room)" : ""}:</span>
-          {withRank.map((m) => (
-            <span key={`${m.side}${m.slot}`} className={`turn-chip ${m.side === "player" ? "mine" : "foe"}${m.tie ? " tie" : ""}`}>
-              <b>{m.rank}</b> {speciesLabel(m.species)} <span className="muted">{m.speed}</span>
-            </span>
-          ))}
-        </div>
-      )}
+      <div className="turn-order" title={`Turn order for moves of the same priority${turnChips.some((m) => m.tie) ? ". Equal Speeds: a coin flip each turn" : ""}`}>
+        <span className="muted small">Turn order{rooms.trickRoom ? " (Trick Room)" : ""}:</span>
+        {turnChips.map((m) => (
+          <span key={`${m.side}${m.slot}`} className={`turn-chip ${m.side === "player" ? "mine" : "foe"}${m.tie ? " tie" : ""}`}>
+            <b>{m.rank}</b> {speciesLabel(m.species)} <span className="muted">{m.speed}</span>
+          </span>
+        ))}
+      </div>
 
       <MainResult attacker={selSetup} defenderSetup={isPlayer ? eMon : pMon} index={selIndex}
         result={selIndex >= 0 ? (isPlayer ? pResults : eResults)[selIndex] : null}
