@@ -63,6 +63,15 @@ function InfoContent() {
           <li><b>Draining moves</b> (Drain Punch, Giga Drain...) show "heals x%" of the user's max HP next to their damage
             (Big Root: ×1.5 in Inclement; Liquid Ooze: "loses"). <b>Leech Seeded / Ingrain / Aqua Ring</b> count in
             end-of-turn HP; a seeded Pokémon's 1/8 heals the Pokémon facing it.</li>
+          <li><b>Recoil, Life Orb, Shell Bell</b> show next to each move's damage as a share of the user's max HP. Recoil is
+            a share of the HP actually taken off; Rock Head stops it, but Magic Guard doesn't in Inclement. Inclement's
+            <b>Shell Bell</b> heals a third of the HP the holder is missing (after recoil), so it shows nothing at full HP.
+            Sheer Force turns off Life Orb and Shell Bell on the moves it boosts.</li>
+          <li><b>Side effects</b> show as small chips after the damage: <b>BRN / PAR / FRZ / PSN / TOX / SLP / CNF</b>,
+            <b>flinch</b>, and stat changes (<b>▼</b> red, <b>▲</b> green; outlined when they change the user's own stats).
+            The small number is the % chance; no number means it always happens. Serene Grace doubles the chance and
+            Pyromancy makes burns ×5. Sheer Force hides the effects on the target (in Inclement it keeps the ones on the
+            user), and the target's Shield Dust hides status and flinch, but not stat drops.</li>
           <li><b>Swapping places</b> (doubles): drag one of the two Pokémon at the top of a panel onto the other to swap
             slots A and B. The AI judges switches against the Pokémon across from each slot, so positions matter.</li>
           <li><b>Debug string</b>: the faint <code>{"{}"}</code> button next to this one copies the whole board (both sides,

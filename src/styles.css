@@ -981,3 +981,21 @@ tr.nat-down th { color: var(--foe); }
 .trainer-search-row .trainer-search { flex: 1; min-width: 0; }
 .trainer-nav { font-size: 1.25em; line-height: 1; padding: 2px 8px; }
 .trainer-where { margin-top: 2px; }
+
+/* Side effects of a move (status, flinch, stat changes): small chips after the damage; the number is the % chance */
+.move-fx { display: inline-flex; align-items: baseline; gap: 1px; margin-left: 4px; padding: 0 4px; border-radius: 4px;
+  font-size: 0.66em; font-weight: 700; line-height: 1.5; white-space: nowrap; vertical-align: 1px;
+  background: color-mix(in srgb, var(--fx) 22%, transparent); color: color-mix(in srgb, var(--fx) 70%, white); }
+.move-fx small { font-size: 0.85em; font-weight: 600; opacity: 0.8; margin-left: 2px; }
+.move-fx.fx-brn { --fx: #f97316; }
+.move-fx.fx-par { --fx: #eab308; }
+.move-fx.fx-frz { --fx: #38bdf8; }
+.move-fx.fx-psn, .move-fx.fx-tox { --fx: #a855f7; }
+.move-fx.fx-slp { --fx: #94a3b8; }
+.move-fx.fx-cnf { --fx: #ec4899; }
+.move-fx.fx-tri { --fx: #fb923c; }
+.move-fx.fx-flinch { --fx: #e2e8f0; }
+.move-fx.fx-stat.down { --fx: #f87171; }
+.move-fx.fx-stat.up { --fx: #4ade80; }
+/* On the user (not the target): outlined */
+.move-fx.self { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fx) 50%, transparent); }

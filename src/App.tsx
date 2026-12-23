@@ -1,3 +1,4 @@
+import { moveEffects } from "./moveEffects";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   abilities,
@@ -360,6 +361,65 @@ function drainOf(move: string, r: DamageResult | null, attacker: Battler, defend
   };
   const sign = defender.ability === "ABILITY_LIQUID_OOZE" ? -1 : 1;
   return [sign * heal(r.rolls[0]), sign * heal(r.rolls[r.rolls.length - 1])];
+}
+
+/** HP the attacker loses or gets back after a hit, apart from draining: a short label, [min, max] HP
+ * (negative = lost) and a tooltip. Order as in Cmd_moveend: recoil (MOVEEND_RECOIL), then Life Orb or Shell Bell. */
+interface SelfHp { label: string; hp: [number, number]; title: string }
+function selfHpOf(move: string, r: DamageResult | null, attacker: Battler, defender: Battler, magicRoom: boolean): SelfHp[] {
+  const m = moves[move];
+  const out: SelfHp[] = [];
+  const max = attacker.stats.hp;
+  const abil = attacker.gastroAcid ? "ABILITY_NONE" : attacker.ability;
+  // Mind Blown costs half the user's max HP whether it hits or not (manipulatedamage DMG_1_2_ATTACKER_HP, no Magic Guard check).
+  if (m.effect === "EFFECT_MIND_BLOWN") {
+    const h = Math.floor(max / 2);
+    out.push({ label: "costs", hp: [-h, -h], title: `Costs ${h} of ${max} HP (half its max HP), even if it misses. Magic Guard doesn't stop it in Inclement` });
+  }
+  const dealt = !!r && r.rolls.length > 0 && r.effectiveness > 0 && !r.disguise;
+  if (!dealt) return out;
+  // HP the target actually loses: capped by its HP left, Sturdy / Focus Sash keep it at 1.
+  const lost = (dmg: number) => {
+    const cap = r!.hangsOn && defender.hp === defender.stats.hp ? defender.hp - 1 : defender.hp;
+    return Math.max(0, Math.min(dmg, cap));
+  };
+  const lo = r!.rolls[0], hi = r!.rolls[r!.rolls.length - 1];
+  // Recoil: a share of the HP dealt (gBattleScripting.savedDmg), at least 1. Rock Head stops it, except for Struggle
+  // (1/4 of max HP). Magic Guard doesn't stop recoil in Inclement (BattleScript_MoveEffectRecoil has no check).
+  const share = ({ EFFECT_RECOIL_25: 4, EFFECT_RECOIL_33: 3, EFFECT_RECOIL_33_STATUS: 3, EFFECT_RECOIL_50: 2 } as Record<string, number>)[m.effect];
+  let recoil: [number, number] = [0, 0];
+  if (m.effect === "EFFECT_RECOIL_HP_25") {
+    const h = Math.max(1, Math.floor(max / 4));
+    recoil = [h, h];
+    out.push({ label: "recoil", hp: [-h, -h], title: `Recoil: ${h} of ${max} HP (a quarter of its max HP; Rock Head doesn't stop it)` });
+  } else if (share && abil !== "ABILITY_ROCK_HEAD") {
+    recoil = [Math.max(1, Math.floor(lost(lo) / share)), Math.max(1, Math.floor(lost(hi) / share))];
+    out.push({ label: "recoil", hp: [-recoil[0], -recoil[1]],
+      title: `Recoil: ${recoil[0]}–${recoil[1]} of ${max} HP (1/${share} of the HP it takes off, which is capped by the target's HP left).`
+        + (abil === "ABILITY_MAGIC_GUARD" ? " Magic Guard doesn't stop recoil in Inclement" : " Rock Head would stop it") });
+  }
+  // Life Orb / Shell Bell (ITEMEFFECT_LIFEORB_SHELLBELL): not with Sheer Force on a move it boosts, nor without the item's effect.
+  const hold = attacker.embargo || magicRoom || abil === "ABILITY_KLUTZ" ? "" : (attacker.item && items[attacker.item]?.holdEffect) || "";
+  const sheerForce = abil === "ABILITY_SHEER_FORCE" && m.flags.includes("FLAG_SHEER_FORCE_BOOST");
+  if (sheerForce || attacker.hp <= 0) return out;
+  if (hold === "HOLD_EFFECT_LIFE_ORB" && abil !== "ABILITY_MAGIC_GUARD") {
+    const h = Math.max(1, Math.floor(max / 10));
+    out.push({ label: "Life Orb", hp: [-h, -h], title: `Life Orb: loses ${h} of ${max} HP (a tenth of its max HP) after hitting` });
+  } else if (hold === "HOLD_EFFECT_SHELL_BELL") {
+    // Inclement's Shell Bell heals a third of the HP the holder is missing (after recoil), not a share of the damage.
+    // No heal at full HP or if the recoil made it faint.
+    // A draining move heals first (during the move), so Shell Bell works on what's still missing after that.
+    const drain = drainOf(move, r, attacker, defender) ?? [0, 0];
+    const heal = (rec: number, dr: number) => {
+      const hp = Math.min(max, attacker.hp + dr) - rec;
+      if (hp <= 0 || hp >= max) return 0;
+      return Math.max(1, Math.floor((max - hp) / 3));
+    };
+    const a = heal(recoil[0], drain[0]), b = heal(recoil[1], drain[1]);
+    if (a || b) out.push({ label: "Shell Bell", hp: [Math.min(a, b), Math.max(a, b)],
+      title: `Shell Bell: heals ${Math.min(a, b)}${a !== b ? `–${Math.max(a, b)}` : ""} of ${max} HP. In Inclement it heals a third of the HP it's missing${recoil[1] ? " (after recoil)" : drain[1] > 0 ? " (after the drain heals)" : ""}, not a share of the damage` });
+  }
+  return out;
 }
 
 // ---------- A side: two slots (B only in doubles) and its field conditions ----------
@@ -771,9 +831,9 @@ export default function App() {
       </header>
 
       <section className="movebar">
-        <MoveButtons doubles={doubles} terrain={terrain} setup={pMon} results={pResults} alts={pAlts} attacker={pBattler} defender={eBattler} align="left" order={firstBadge("player")} onCrit={(i) => toggleCrit("player", pMon, i)} onDisable={(i) => toggleDisabled("player", pMon, i)}
+        <MoveButtons doubles={doubles} magicRoom={!!rooms.magicRoom} terrain={terrain} setup={pMon} results={pResults} alts={pAlts} attacker={pBattler} defender={eBattler} align="left" order={firstBadge("player")} onCrit={(i) => toggleCrit("player", pMon, i)} onDisable={(i) => toggleDisabled("player", pMon, i)}
           selected={isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "player", index: i })} />
-        <MoveButtons doubles={doubles} terrain={terrain} setup={eMon} results={eResults} alts={eAlts} attacker={eBattler} defender={pBattler} align="right" order={firstBadge("enemy")} onCrit={(i) => toggleCrit("enemy", eMon, i)} onDisable={(i) => toggleDisabled("enemy", eMon, i)}
+        <MoveButtons doubles={doubles} magicRoom={!!rooms.magicRoom} terrain={terrain} setup={eMon} results={eResults} alts={eAlts} attacker={eBattler} defender={pBattler} align="right" order={firstBadge("enemy")} onCrit={(i) => toggleCrit("enemy", eMon, i)} onDisable={(i) => toggleDisabled("enemy", eMon, i)}
           selected={!isPlayer ? selIndex : -1} onPick={(i) => setSelected({ side: "enemy", index: i })} />
       </section>
       <div className="turn-order" title={`Turn order for moves of the same priority${turnChips.some((m) => m.tie) ? ". Equal Speeds: a coin flip each turn" : ""}`}>
@@ -971,6 +1031,7 @@ function moveReach(m: string): { label: string; cls: string; title: string } | n
 
 function MoveButtons(props: {
   doubles: boolean;
+  magicRoom: boolean;
   terrain: Terrain;
   setup: Setup;
   results: (DamageResult | null)[];
@@ -1013,17 +1074,29 @@ function MoveButtons(props: {
           <span className="move-dmg">
             {m ? rangeText(props.results[i], props.defender) : "—"}
             {m && (() => {
-              const d = drainOf(m, props.results[i], props.attacker, props.defender);
-              if (!d) return null;
               const max = props.attacker.stats.hp;
               const txt = (x: number) => `${pctOf(Math.abs(x), max)}`;
-              const range = d[0] === d[1] ? `${txt(d[0])}%` : `${txt(d[0])}–${txt(d[1])}%`;
-              return (
-                <span className={`drain${d[0] < 0 ? " ooze" : ""}`}
-                  title={`${d[0] < 0 ? "Liquid Ooze: loses" : "Heals"} ${Math.abs(d[0])}–${Math.abs(d[1])} HP of ${max} (capped by the target's HP left)`}>
-                  {" "}{d[0] < 0 ? "loses" : "heals"} {range}
-                </span>
-              );
+              const range = (d: [number, number]) => (d[0] === d[1] ? `${txt(d[0])}%` : `${txt(d[0])}–${txt(d[1])}%`);
+              const d = drainOf(m, props.results[i], props.attacker, props.defender);
+              const self = selfHpOf(m, props.results[i], props.attacker, props.defender, props.magicRoom);
+              return (<>
+                {d && (
+                  <span className={`drain${d[0] < 0 ? " ooze" : ""}`}
+                    title={`${d[0] < 0 ? "Liquid Ooze: loses" : "Heals"} ${Math.abs(d[0])}–${Math.abs(d[1])} HP of ${max} (capped by the target's HP left)`}>
+                    {" "}{d[0] < 0 ? "loses" : "heals"} {range(d)}
+                  </span>
+                )}
+                {self.map((x) => (
+                  <span key={x.label} className={`drain${x.hp[1] < 0 ? " ooze" : ""}`} title={x.title}>
+                    {" "}{x.label} {x.hp[1] < 0 ? "−" : "+"}{range(x.hp)}
+                  </span>
+                ))}
+                {moveEffects(m, props.attacker, props.defender).map((f) => (
+                  <span key={f.label} className={`move-fx fx-${f.kind}${f.self ? " self" : ""}${f.kind === "stat" ? (f.label.includes("▲") ? " up" : " down") : ""}`} title={f.title}>
+                    {f.label}{f.chance !== null && <small>{f.chance}</small>}
+                  </span>
+                ))}
+              </>);
             })()}
             {props.alts[i] && (
               <span className={`alt-dmg${props.alts[i]!.likely ? " likely" : ""}`}
